@@ -15,6 +15,7 @@ func _initialize() -> void:
 func setup() -> void:
 	game = load("res://main.tscn").instantiate()
 	root.add_child(game)
+	game.begin_adventure_stage()
 	physics_frame.connect(step)
 
 

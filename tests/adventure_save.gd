@@ -1,0 +1,52 @@
+extends SceneTree
+
+var game
+
+
+func _initialize() -> void:
+	call_deferred("check_adventure")
+
+
+func check_adventure() -> void:
+	game = load("res://main.tscn").instantiate()
+	root.add_child(game)
+	if not game.adventure_intro or game.active:
+		fail("missing the introductory story card")
+		return
+	game.begin_adventure_stage()
+	game.active = false
+	game.stage_time = 116
+	game.finish_stage()
+	if not game.adventure_failed or not game.splits.is_empty():
+		fail("missed time target should allow retry without adding a split")
+		return
+	game.retry_adventure_stage()
+	game.begin_adventure_stage()
+	game.active = false
+	game.stage_time = 90
+	game.finish_stage()
+	game.resume_adventure()
+	if not game.upgrade_pending or game.stage != 0 or game.splits.size() != 1:
+		fail("the pending upgrade did not survive loading")
+		return
+	game.pick_upgrade(1)
+	game.start_trial()
+	game.resume_adventure()
+	if game.stage != 1 or game.upgrades[1] != 1 or not game.adventure_intro or game.opponents.size() != 1:
+		fail("the next stage did not preserve the selected perk or rival")
+		return
+	game.begin_adventure_stage()
+	game.active = false
+	game.stage_time = 10
+	game.player_place = 2
+	game.finish_stage()
+	if not game.adventure_failed or game.splits.size() != 1:
+		fail("placing second should require a rematch without losing progress")
+		return
+	print("ADVENTURE PASS: story, time gate, ranking gate, retry, and saved upgrade")
+	quit()
+
+
+func fail(message: String) -> void:
+	printerr("ADVENTURE FAIL: ", message)
+	quit(1)

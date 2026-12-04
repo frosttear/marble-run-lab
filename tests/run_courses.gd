@@ -28,6 +28,8 @@ func setup() -> void:
 		game.start_race(0, 0)
 	elif solo_trial:
 		game.start_trial()
+	else:
+		game.begin_adventure_stage()
 	var cat := game.ball.get_node_or_null("Tabby") as Node3D
 	if not cat or cat.find_children("*", "MeshInstance3D", true, false).is_empty():
 		printerr("FAIL: cat needs a 3D mesh attached to the ball")
@@ -45,6 +47,13 @@ func step() -> void:
 	if game.stage != last_stage:
 		last_stage = game.stage
 		hop_tick = -100
+	if game.adventure_failed:
+		printerr("FAIL: adventure requirement not met at stage ", game.stage + 1)
+		quit(1)
+		return
+	if game.adventure_intro:
+		game.begin_adventure_stage.call_deferred()
+		return
 	if not game.active:
 		Input.action_release("forward")
 		Input.action_release("left")
@@ -81,7 +90,7 @@ func step() -> void:
 					quit(1)
 					return
 				var ending := game.choices.get_child(0) as Label
-				if not ending or ending.text != "羊羊回家了":
+				if not ending or ending.text != "羊羊回家了" or FileAccess.file_exists(game.ADVENTURE_SAVE):
 					printerr("FAIL: missing campaign homecoming")
 					quit(1)
 					return

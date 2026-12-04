@@ -5,6 +5,13 @@ const TouchControls := preload("res://touch_controls.gd")
 const RaceOpponent := preload("res://race_opponent.gd")
 const CatModel := preload("res://cat_model.gd")
 const UI_FONT := preload("res://art/PlaygroundSansSC.otf")
+const ADVENTURE_SAVE := "user://yangyang_adventure.cfg"
+const ADVENTURE_STORIES := [
+	"羊羊午睡醒来，发现铃铛被风吹出了院子。\n花盆边有一串脚印，通向积木花园。",
+	"仔仔在工坊门口等着羊羊。\n它看见铃铛滚上了坡，邀羊羊一起追过去。",
+	"彩虹坡道的尽头传来一声叮当。\n取回铃铛，就能沿着熟悉的小路回家了。",
+]
+const ADVENTURE_LIMITS := [115.0, 0.0, 12.0]
 const GARDEN_RECORD := "user://garden_spring_time_trial.cfg"
 const GARDEN_TRIAL_SEED := 2718
 const RADIUS := 0.42
@@ -18,6 +25,9 @@ var stage := 0
 var solo_trial := false
 var racing := false
 var race_picker := false
+var adventure_intro := false
+var adventure_failed := false
+var upgrade_pending := false
 var race_difficulty := 0
 var grid_time := 0.0
 var race_finishers := 0
@@ -99,9 +109,13 @@ func _ready() -> void:
 	var record := ConfigFile.new()
 	if record.load(GARDEN_RECORD) == OK:
 		best_trial = maxf(0.0, float(record.get_value("garden", "best", 0.0)))
+	var seed_override := false
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--seed=") and arg.trim_prefix("--seed=").is_valid_int():
 			run_seed = arg.trim_prefix("--seed=").to_int()
+			seed_override = true
+	if not seed_override:
+		read_adventure()
 	load_stage()
 
 
@@ -123,6 +137,8 @@ func load_stage() -> void:
 	race_finishers = 0
 	player_place = 0
 	race_picker = false
+	adventure_intro = false
+	adventure_failed = false
 	grid_time = 0.0
 	if is_instance_valid(course):
 		remove_child(course)
@@ -138,7 +154,9 @@ func load_stage() -> void:
 	world.environment.fog_light_color = Course.HORIZON[stage]
 	ball = make_ball()
 	reset_jump()
-	if racing:
+	if racing or (is_adventure() and stage == 1):
+		if is_adventure():
+			race_difficulty = 0
 		set_starting_grid()
 	touch.prepare(true)
 	course.finish.body_entered.connect(on_finish)
@@ -156,10 +174,19 @@ func load_stage() -> void:
 	title.text = "积木花园 · 单图计时" if solo_trial else "第 %d 关 / 共 3 关    %s" % [stage + 1, Course.TITLES[stage]]
 	if racing:
 		title.text = Course.TITLES[stage] + " · 动物竞速"
-	race_label.visible = racing
+	race_label.visible = is_adventure() or not opponents.is_empty()
 	sector_label.visible = course.garden != null
 	title.add_theme_color_override("font_color", course.accent.darkened(0.48))
 	subtitle.text = Course.HINTS[stage]
+	if is_adventure():
+		if upgrade_pending:
+			stage_time = splits[-1]
+			touch.prepare(false)
+			active = false
+			ball.freeze = true
+			show_upgrade_picker()
+		else:
+			show_adventure_intro()
 	print("GLASSLINE start stage=%d seed=%d trial=%s race=%s" % [stage + 1, GARDEN_TRIAL_SEED if solo_trial or racing else run_seed, solo_trial, racing])
 
 
@@ -194,7 +221,7 @@ func make_ball() -> RigidBody3D:
 func _physics_process(delta: float) -> void:
 	if not active:
 		return
-	if racing and grid_time > 0.0:
+	if not opponents.is_empty() and grid_time > 0.0:
 		grid_time = maxf(0.0, grid_time - delta)
 		if grid_time == 0.0:
 			for racer in race_racers:
@@ -314,17 +341,19 @@ func _process(delta: float) -> void:
 		return
 	update_camera(1.0 - exp(-8.0 * delta))
 	footer.visible = not touch.touch_device
-	quick_actions.visible = active and (not racing or grid_time <= 0.0)
+	quick_actions.visible = active and grid_time <= 0.0
 
 	var elapsed := completed_time() if not active else completed_time() + stage_time
 	stats.text = "本关 %s     总计 %s" % [time_text(stage_time), time_text(elapsed)]
-	if racing:
+	if not opponents.is_empty():
 		stats.text = "用时 %s" % time_text(stage_time)
-		var difficulty := "轻松" if race_difficulty == 0 else "挑战"
+		var difficulty := "目标第一" if is_adventure() else ("轻松" if race_difficulty == 0 else "挑战")
 		race_label.text = "%s    %d" % ["准备出发", ceili(grid_time)] if grid_time > 0.0 else "%s    第 %d / %d 名" % [
 			difficulty, race_place(), race_racers.size()]
 	elif solo_trial:
 		stats.text = "用时 %s     最佳 %s" % [time_text(stage_time), time_text(best_trial) if best_trial > 0 else "—"]
+	else:
+		race_label.text = adventure_target()
 	if course.garden:
 		var distance := -ball.position.z
 		if distance < 213.0:
@@ -374,11 +403,11 @@ func on_finish(body: Node3D) -> void:
 	if body == ball:
 		if course.garden and sector_times.size() != Course.Garden.SPLITS.size():
 			return
-		if racing:
+		if not opponents.is_empty():
 			player_place = race_finishers + 1
 		active = false
 		finish_stage.call_deferred()
-	elif racing and body is RaceOpponent:
+	elif body is RaceOpponent and not opponents.is_empty():
 		var opponent := body as RaceOpponent
 		if opponent.finish_order > 0 or (course.garden and opponent.passed_splits != Course.Garden.SPLITS.size()):
 			return
@@ -390,20 +419,38 @@ func on_finish(body: Node3D) -> void:
 
 
 func finish_stage() -> void:
-	splits.append(stage_time)
 	touch.prepare(false)
 	ball.freeze = true
+	for opponent in opponents:
+		opponent.freeze = true
+	if is_adventure():
+		var qualified: bool = player_place == 1 if stage == 1 else stage_time <= ADVENTURE_LIMITS[stage]
+		if not qualified:
+			adventure_failed = true
+			var result := "本关第 %d 名" % player_place if stage == 1 else "本关用时 " + time_text(stage_time)
+			show_panel("再试一次", result + "\n" + adventure_target())
+			add_choice("重跑本关  ·  R", retry_adventure_stage)
+			add_choice("单图计时  ·  T", start_trial)
+			return
+	splits.append(stage_time)
 	print("GLASSLINE clear stage=%d seed=%d time=%.2f total=%.2f" % [stage + 1, run_seed, stage_time, completed_time()])
 	if racing:
 		finish_race()
 	elif solo_trial:
 		finish_trial()
 	elif stage == 2:
+		DirAccess.remove_absolute(ADVENTURE_SAVE)
 		show_homecoming()
 	else:
-		show_panel("本关用时  " + time_text(stage_time), "选一个强化，继续下一关。")
-		for index in UPGRADES.size():
-			add_choice("%d   %s  /  %s" % [index + 1, UPGRADES[index], PERKS[index]], pick_upgrade.bind(index))
+		upgrade_pending = true
+		save_adventure()
+		show_upgrade_picker()
+
+
+func show_upgrade_picker() -> void:
+	show_panel("本关用时  " + time_text(splits[-1]), "选一个强化，继续下一关。")
+	for index in UPGRADES.size():
+		add_choice("%d   %s  /  %s" % [index + 1, UPGRADES[index], PERKS[index]], pick_upgrade.bind(index))
 
 
 func show_homecoming() -> void:
@@ -417,10 +464,100 @@ func show_homecoming() -> void:
 
 
 func pick_upgrade(index: int) -> void:
-	if active or solo_trial or racing or race_picker or stage >= 2:
+	if not is_adventure() or not upgrade_pending or race_picker or stage >= 2:
 		return
 	upgrades[index] += 1
 	stage += 1
+	upgrade_pending = false
+	save_adventure()
+	load_stage()
+
+
+func is_adventure() -> bool:
+	return not racing and not solo_trial
+
+
+func adventure_target() -> String:
+	if stage == 1:
+		return "通关目标：抢在仔仔前完赛"
+	return "通关目标：%s 内完赛" % time_text(ADVENTURE_LIMITS[stage])
+
+
+func show_adventure_intro() -> void:
+	adventure_intro = true
+	active = false
+	ball.freeze = true
+	touch.prepare(false)
+	show_panel(Course.TITLES[stage], ADVENTURE_STORIES[stage] + "\n" + adventure_target())
+	add_choice("出发  ·  回车", begin_adventure_stage)
+	add_choice("单图计时  ·  T", start_trial)
+	add_choice("动物竞速  ·  C", open_race_picker)
+	if stage > 0:
+		add_choice("新开探险  ·  N", new_run.bind(true))
+
+
+func begin_adventure_stage() -> void:
+	if not adventure_intro:
+		return
+	adventure_intro = false
+	active = true
+	overlay.hide()
+	touch.prepare(true)
+	if opponents.is_empty():
+		ball.freeze = false
+	save_adventure()
+
+
+func retry_adventure_stage() -> void:
+	if adventure_failed:
+		load_stage()
+
+
+func save_adventure() -> void:
+	var save := ConfigFile.new()
+	save.set_value("adventure", "seed", run_seed)
+	save.set_value("adventure", "stage", stage)
+	save.set_value("adventure", "splits", splits)
+	save.set_value("adventure", "upgrades", upgrades)
+	save.set_value("adventure", "pending", upgrade_pending)
+	if save.save(ADVENTURE_SAVE) != OK:
+		push_warning("Could not save adventure progress")
+
+
+func read_adventure() -> void:
+	var save := ConfigFile.new()
+	if save.load(ADVENTURE_SAVE) != OK:
+		return
+	var saved_stage: int = int(save.get_value("adventure", "stage", -1))
+	var pending: bool = bool(save.get_value("adventure", "pending", false))
+	var times: Variant = save.get_value("adventure", "splits", [])
+	var perks: Variant = save.get_value("adventure", "upgrades", [])
+	if saved_stage < 0 or saved_stage >= ADVENTURE_STORIES.size() or (pending and saved_stage == 2):
+		return
+	if not times is Array or not perks is Array or times.size() != saved_stage + int(pending) or perks.size() != 3:
+		return
+	var perk_total := 0
+	for value in perks:
+		if not value is int or value < 0 or value > saved_stage:
+			return
+		perk_total += value
+	if perk_total != saved_stage:
+		return
+	for value in times:
+		if not value is float or not is_finite(value) or value <= 0.0:
+			return
+	stage = saved_stage
+	run_seed = int(save.get_value("adventure", "seed", GARDEN_TRIAL_SEED))
+	upgrade_pending = pending
+	splits.assign(times)
+	upgrades.assign(perks)
+
+
+func resume_adventure() -> void:
+	racing = false
+	solo_trial = false
+	reset_run()
+	read_adventure()
 	load_stage()
 
 
@@ -488,7 +625,7 @@ func open_race_picker() -> void:
 	add_choice("积木花园 · 挑战", start_race.bind(0, 1))
 	add_choice("弹弹工坊 · 轻松", start_race.bind(1, 0))
 	add_choice("弹弹工坊 · 挑战", start_race.bind(1, 1))
-	add_choice("返回闯关", new_run.bind(false))
+	add_choice("返回闯关", resume_adventure)
 
 
 func start_race(course_index: int, difficulty: int) -> void:
@@ -515,7 +652,7 @@ func finish_trial() -> void:
 		segments.append(time_text(boundaries[i] - (boundaries[i - 1] if i > 0 else 0.0)))
 	show_panel("用时 " + time_text(stage_time), "分段  " + " / ".join(segments))
 	add_choice("再跑一次  ·  R", start_trial)
-	add_choice("返回闯关  ·  N", new_run.bind(false))
+	add_choice("返回闯关", resume_adventure)
 
 
 func start_trial() -> void:
@@ -530,6 +667,7 @@ func reset_run() -> void:
 	recoveries = 0
 	splits.clear()
 	upgrades = [0, 0, 0]
+	upgrade_pending = false
 
 
 func completed_time() -> float:
@@ -550,6 +688,7 @@ func new_run(new_seed: bool) -> void:
 	solo_trial = false
 	racing = false
 	reset_run()
+	save_adventure()
 	load_stage()
 
 
@@ -560,8 +699,13 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_F1:
 			lab_visible = not lab_visible
 			lab.visible = lab_visible
+		KEY_ENTER, KEY_KP_ENTER:
+			if adventure_intro and not race_picker:
+				begin_adventure_stage()
 		KEY_R:
-			if overlay.visible and racing and not race_picker:
+			if adventure_failed and not race_picker:
+				retry_adventure_stage()
+			elif overlay.visible and racing and not race_picker:
 				start_race(stage, race_difficulty)
 			elif overlay.visible and solo_trial:
 				start_trial()
@@ -574,7 +718,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_N:
 			new_run(true)
 		KEY_1, KEY_2, KEY_3:
-			if overlay.visible and stage < 2:
+			if overlay.visible and upgrade_pending:
 				pick_upgrade(event.physical_keycode - KEY_1)
 
 
