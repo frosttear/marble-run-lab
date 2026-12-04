@@ -47,6 +47,8 @@ var planter := CylinderMesh.new()
 var batches: Dictionary = {}
 var palette: Dictionary = {}
 var gates: Array[AnimatableBody3D] = []
+var pendulums: Array[AnimatableBody3D] = []
+var turntables: Array[AnimatableBody3D] = []
 var collectibles: Array[Area3D] = []
 var collectible_visuals: Array[Node3D] = []
 var boosts: Array[Area3D] = []
@@ -91,6 +93,11 @@ func advance(delta: float) -> void:
 		var z: float = MOVING_GATES[i]
 		gates[i].position.x = center(z) + 2.9 * sin(stage_clock * (1.12 + i * 0.17) + i * 2.08)
 
+	for i in range(pendulums.size()):
+		pendulums[i].rotation.z = 0.72 * sin(stage_clock * (1.05 + i * 0.19) + i * PI)
+	for i in range(turntables.size()):
+		turntables[i].rotate_y(delta * (0.85 if i == 0 else -1.18))
+
 
 func spring_index(position: Vector3) -> int:
 	var z := -position.z
@@ -126,6 +133,10 @@ func build(deck: Material, seed_value: int) -> void:
 	for barrier: Vector2 in CHICANES:
 		chicane(barrier.x, barrier.y)
 	build_late_obstacles()
+	build_pendulum(625.0)
+	build_pendulum(892.0)
+	build_turntable(606.0)
+	build_turntable(863.0)
 	build_pickups()
 	build_boost_pads()
 	build_shortcut_signs()
@@ -348,6 +359,60 @@ func fork() -> void:
 		body.add_child(collision)
 		add_child(body)
 		put(block, body.position, shape.size, Color("#e4ac6f"))
+
+
+func build_pendulum(z: float) -> void:
+	var base := Vector3(center(z), height(z), -z)
+	var pivot := AnimatableBody3D.new()
+	pivot.position = base + Vector3.UP * 4.0
+	add_child(pivot)
+	var frame := Color("#62639a")
+	for side: float in [-1.0, 1.0]:
+		put(block, base + Vector3(side * 4.75, 2.0, 0), Vector3(0.55, 4.15, 0.65), frame)
+	put(block, base + Vector3.UP * 4.0, Vector3(10.0, 0.46, 0.66), frame)
+	mechanism_box(pivot, Vector3.DOWN * 1.52, Vector3(0.26, 3.0, 0.30), Color("#c7a15d"))
+	mechanism_box(pivot, Vector3.DOWN * 3.08, Vector3(1.65, 1.28, 1.25), Color("#f37e62"))
+	pendulums.append(pivot)
+
+
+func build_turntable(z: float) -> void:
+	var base := Vector3(center(z), height(z), -z)
+	var rotor := AnimatableBody3D.new()
+	rotor.position = base
+	add_child(rotor)
+	var deck := MeshInstance3D.new()
+	var disc := CylinderMesh.new()
+	disc.top_radius = 2.65
+	disc.bottom_radius = 2.65
+	disc.height = 0.24
+	deck.mesh = disc
+	deck.material_override = material(Color("#607ebc"))
+	rotor.add_child(deck)
+	var hit := CollisionShape3D.new()
+	var shape := CylinderShape3D.new()
+	shape.radius = disc.top_radius
+	shape.height = disc.height
+	hit.shape = shape
+	rotor.add_child(hit)
+	mechanism_box(rotor, Vector3.UP * 0.42, Vector3(4.8, 0.56, 0.40), Color("#f8b654"))
+	for side: float in [-1.0, 1.0]:
+		mechanism_box(rotor, Vector3(side * 2.2, 0.47, 0), Vector3(0.46, 0.63, 0.55), Color("#f5e1a5"))
+	turntables.append(rotor)
+
+
+func mechanism_box(body: AnimatableBody3D, at: Vector3, size: Vector3, tint: Color) -> void:
+	var visual := MeshInstance3D.new()
+	visual.mesh = block
+	visual.position = at
+	visual.scale = size
+	visual.material_override = material(tint)
+	body.add_child(visual)
+	var hit := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = size
+	hit.shape = shape
+	hit.position = at
+	body.add_child(hit)
 
 
 func build_late_obstacles() -> void:
