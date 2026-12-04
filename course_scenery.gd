@@ -61,6 +61,36 @@ func build(stage: int, run_seed: int) -> void:
 		var halo := shape(wheel, Vector3(2, 4.6, -64), Vector3.ONE * 10, "#ffbb91", true)
 		halo.rotation.x = PI / 2.0
 		halo.rotation.z = 0.27
+	batch_static_props()
+
+
+func batch_static_props() -> void:
+	var groups: Dictionary = {}
+	for child in get_children():
+		var part := child as MeshInstance3D
+		if not part:
+			continue
+		var key := [part.mesh.get_instance_id(), part.material_override.get_instance_id()]
+		if not groups.has(key):
+			groups[key] = []
+		groups[key].append(part)
+
+	for parts: Array in groups.values():
+		if parts.size() < 3:
+			continue
+		var first: MeshInstance3D = parts.front()
+		var instances := MultiMesh.new()
+		instances.transform_format = MultiMesh.TRANSFORM_3D
+		instances.mesh = first.mesh
+		instances.instance_count = parts.size()
+		var batch := MultiMeshInstance3D.new()
+		batch.multimesh = instances
+		batch.material_override = first.material_override
+		batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for i in range(parts.size()):
+			instances.set_instance_transform(i, parts[i].transform)
+			parts[i].queue_free()
+		add_child(batch)
 
 
 func _process(delta: float) -> void:
