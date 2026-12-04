@@ -1,6 +1,8 @@
 extends Node3D
 
 const Course := preload("res://course.gd")
+const TouchControls := preload("res://touch_controls.gd")
+const CAT := preload("res://art/tabby-ball.png")
 const RADIUS := 0.42
 const UPGRADES = ["Power steering", "Strong brakes", "Higher hop"]
 const PERKS = ["More drive force", "Shorter stopping distance", "Higher jump impulse"]
@@ -11,6 +13,14 @@ var attempts := 0
 var upgrades: Array[int] = [0, 0, 0]
 var course: Course
 var ball: RigidBody3D
+var cat: Sprite3D
+var cat_roll := 0.0
+var touch: TouchControls
+var footer: Label
+var quick_actions: HBoxContainer
+var hud_top: VBoxContainer
+var wordmark: Label
+var result_panel: PanelContainer
 var camera: Camera3D
 var world: WorldEnvironment
 var active := false
@@ -37,10 +47,10 @@ func _ready() -> void:
 	bind("hop", [KEY_SPACE])
 	world = WorldEnvironment.new()
 	world.environment = Environment.new()
-	world.environment.background_mode = Environment.BG_COLOR
+	world.environment.background_mode = Environment.BG_SKY
 	world.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	world.environment.ambient_light_color = Color("#bdd3eb")
-	world.environment.ambient_light_energy = 0.48
+	world.environment.ambient_light_energy = 0.54
 	add_child(world)
 	camera = Camera3D.new()
 	camera.fov = 60
@@ -72,8 +82,10 @@ func load_stage() -> void:
 	course = Course.new()
 	add_child(course)
 	course.build(stage, run_seed)
-	world.environment.background_color = Color("#101a2c").lerp(course.accent, 0.06)
+	world.environment.sky = course.make_sky(stage)
 	ball = make_ball()
+	cat_roll = 0.0
+	touch.prepare(true)
 	course.finish.body_entered.connect(on_finish)
 	if course.boost:
 		course.boost.body_entered.connect(on_boost)
@@ -109,43 +121,16 @@ func make_ball() -> RigidBody3D:
 	var collision := CollisionShape3D.new()
 	collision.shape = sphere
 	body.add_child(collision)
-	var core := sphere_model(RADIUS * 0.67, course.accent, false)
-	body.add_child(core)
-	var band := MeshInstance3D.new()
-	var ring := TorusMesh.new()
-	ring.inner_radius = RADIUS * 0.70
-	ring.outer_radius = RADIUS * 0.82
-	band.mesh = ring
-	band.rotation_degrees.z = 32
-	band.material_override = paint(Color("#f2fff8"), false)
-	body.add_child(band)
-	body.add_child(sphere_model(RADIUS, course.accent.lightened(0.55), true))
+	if is_instance_valid(cat):
+		cat.queue_free()
+	cat = Sprite3D.new()
+	cat.texture = CAT
+	cat.pixel_size = 1.30 / float(CAT.get_width())
+	cat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	cat.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(cat)
 	add_child(body)
 	return body
-
-
-func sphere_model(radius: float, color: Color, transparent: bool) -> MeshInstance3D:
-	var model := MeshInstance3D.new()
-	var mesh := SphereMesh.new()
-	mesh.radius = radius
-	mesh.height = radius * 2
-	model.mesh = mesh
-	model.material_override = paint(color, transparent)
-	return model
-
-
-func paint(color: Color, transparent: bool) -> StandardMaterial3D:
-	var material := StandardMaterial3D.new()
-	material.albedo_color = color
-	material.roughness = 0.16
-	material.emission_enabled = true
-	material.emission = color
-	material.emission_energy_multiplier = 0.18
-	if transparent:
-		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		material.albedo_color.a = 0.27
-	return material
-
 
 func _physics_process(delta: float) -> void:
 	if not active:
@@ -161,16 +146,18 @@ func _physics_process(delta: float) -> void:
 	peak_speed = maxf(peak_speed, velocity.length())
 	previous_velocity = velocity
 	var direction := Input.get_vector("left", "right", "forward", "back")
+	direction = (direction + touch.movement).limit_length()
 	var drive := Vector3(direction.x, 0, direction.y)
 	var planar := Vector3(velocity.x, 0, velocity.z)
 	var grounded := on_ground()
-	if Input.is_action_pressed("brake"):
+	if Input.is_action_pressed("brake") or touch.braking:
 		var brake_strength := 4.0 + upgrades[1] * 1.7
 		ball.apply_central_force((-planar * brake_strength).limit_length(44.0))
 	elif drive.length_squared() > 0 and planar.dot(drive.normalized()) < 11.0:
 		var power := 19.0 + upgrades[0] * 3.0
 		ball.apply_central_force(drive * power * (1.0 if grounded else 0.38))
-	if grounded and Input.is_action_just_pressed("hop"):
+	var touch_hop := touch.take_hop()
+	if grounded and (touch_hop or Input.is_action_just_pressed("hop")):
 		ball.apply_central_impulse(Vector3.UP * (4.15 + upgrades[2] * 0.7))
 
 
@@ -185,6 +172,11 @@ func _process(delta: float) -> void:
 	if not is_instance_valid(ball):
 		return
 	update_camera(1.0 - exp(-8.0 * delta))
+	footer.visible = not touch.touch_device
+	quick_actions.visible = touch.touch_device and active
+	cat_roll += ball.angular_velocity.length() * delta
+	var sway := 0.22 * sin(cat_roll) * clampf(ball.linear_velocity.length() / 4.0, 0, 1)
+	cat.global_transform = Transform3D(camera.global_basis.rotated(camera.global_basis.z, sway), ball.position + Vector3.UP * 0.08)
 	var speed := ball.linear_velocity.length()
 	stats.text = "%05.1f m/s     %05.1f s     Seed %d     Retries %d" % [speed, stage_time, run_seed, attempts]
 	progress.value = clampf(-ball.position.z / course.goal_distance, 0.0, 1.0)
@@ -196,6 +188,8 @@ func _process(delta: float) -> void:
 
 
 func update_camera(weight: float) -> void:
+	var viewport_size := get_viewport().get_visible_rect().size
+	camera.keep_aspect = Camera3D.KEEP_WIDTH if viewport_size.y > viewport_size.x else Camera3D.KEEP_HEIGHT
 	var target := ball.position
 	camera.position = camera.position.lerp(target + Vector3(0, 5.4, 8.0), weight)
 	camera.look_at(target + Vector3(0, -0.9, -5.0))
@@ -219,6 +213,7 @@ func on_finish(body: Node3D) -> void:
 
 
 func finish_stage() -> void:
+	touch.prepare(false)
 	ball.freeze = true
 	print("GLASSLINE clear stage=%d seed=%d time=%.2f peak=%.2f retries=%d" % [
 		stage + 1, run_seed, stage_time, peak_speed, attempts,
@@ -281,14 +276,15 @@ func create_hud() -> void:
 	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(hud)
-	var top := VBoxContainer.new()
+	hud_top = VBoxContainer.new()
+	var top := hud_top
 	top.position = Vector2(34, 28)
 	top.add_theme_constant_override("separation", 7)
 	hud.add_child(top)
-	label(top, "G L A S S L I N E", 16, Color("#b6cbe5"))
+	wordmark = label(top, "T A B B Y   T R A I L", 16, Color("#f3e6db"))
 	title = label(top, "", 35)
 	subtitle = label(top, "", 17, Color("#e2ebfa"))
-	stats = label(top, "", 16, Color("#b6cbe5"))
+	stats = label(top, "", 16, Color("#f3e6db"))
 	progress = ProgressBar.new()
 	progress.custom_minimum_size = Vector2(0, 5)
 	progress.max_value = 1.0
@@ -298,19 +294,53 @@ func create_hud() -> void:
 	top.add_child(progress)
 	lab = label(top, "", 15, Color("#a9edff"))
 	lab.hide()
-	var footer := label(hud, "WASD / ARROWS  Drive     SHIFT  Brake     SPACE  Hop     R  Retry     N  New seed     F1  Telemetry", 17)
+	footer = label(hud, "WASD / ARROWS  Drive     SHIFT  Brake     SPACE  Hop     R  Retry     N  New seed     F1  Telemetry", 17)
 	footer.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	footer.position += Vector2(34, -31)
+	touch = TouchControls.new()
+	hud.add_child(touch)
+	quick_actions = HBoxContainer.new()
+	quick_actions.add_theme_constant_override("separation", 14)
+	hud.add_child(quick_actions)
+	for label_text in ["Retry", "New run"]:
+		var quick := Button.new()
+		quick.text = label_text
+		quick.custom_minimum_size = Vector2(132, 85)
+		quick.add_theme_font_size_override("font_size", 26)
+		quick.add_theme_stylebox_override("normal", panel_style(Color("#172733cf"), 14, 10))
+		quick_actions.add_child(quick)
+	quick_actions.get_child(0).pressed.connect(retry)
+	quick_actions.get_child(1).pressed.connect(new_run.bind(true))
+	quick_actions.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 26)
+	quick_actions.hide()
 	overlay = CenterContainer.new()
 	hud.add_child(overlay)
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var panel := PanelContainer.new()
+	result_panel = PanelContainer.new()
+	var panel := result_panel
 	panel.custom_minimum_size.x = 470
 	panel.add_theme_stylebox_override("panel", panel_style(Color("#16243a"), 14, 27))
 	overlay.add_child(panel)
 	choices = VBoxContainer.new()
 	choices.add_theme_constant_override("separation", 11)
 	panel.add_child(choices)
+	get_viewport().size_changed.connect(resize_hud)
+	resize_hud()
+
+
+func resize_hud() -> void:
+	var dimensions := get_viewport().get_visible_rect().size
+	var portrait := dimensions.y > dimensions.x
+	wordmark.add_theme_font_size_override("font_size", 30 if portrait else 16)
+	title.add_theme_font_size_override("font_size", 51 if portrait else 35)
+	subtitle.add_theme_font_size_override("font_size", 36 if portrait else 17)
+	subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if portrait else TextServer.AUTOWRAP_OFF
+	hud_top.size.x = 760 if portrait else 0
+	stats.add_theme_font_size_override("font_size", 31 if portrait else 16)
+	result_panel.custom_minimum_size.x = 880 if portrait else 470
+	for child in quick_actions.get_children():
+		child.custom_minimum_size = Vector2(153, 146) if portrait else Vector2(132, 85)
+		child.add_theme_font_size_override("font_size", 35 if portrait else 26)
 
 
 func label(parent: Control, value: String, size: int, color := Color("#f2f6ff")) -> Label:
@@ -318,6 +348,8 @@ func label(parent: Control, value: String, size: int, color := Color("#f2f6ff"))
 	item.text = value
 	item.add_theme_font_size_override("font_size", size)
 	item.add_theme_color_override("font_color", color)
+	item.add_theme_color_override("font_outline_color", Color("#172733"))
+	item.add_theme_constant_override("outline_size", 5)
 	parent.add_child(item)
 	return item
 
@@ -335,18 +367,27 @@ func show_panel(heading: String, detail: String) -> void:
 	for child in choices.get_children():
 		choices.remove_child(child)
 		child.queue_free()
-	label(choices, heading, 31, course.accent)
-	label(choices, detail, 17)
+	var portrait := get_viewport().get_visible_rect().size.y > get_viewport().get_visible_rect().size.x
+	label(choices, heading, 52 if portrait else 31, course.accent)
+	label(choices, detail, 34 if portrait else 22)
 	overlay.show()
 
 
 func add_choice(text: String, callback: Callable) -> void:
 	var button := Button.new()
 	button.text = text
-	button.custom_minimum_size.y = 49
-	button.add_theme_font_size_override("font_size", 17)
+	var dimensions := get_viewport().get_visible_rect().size
+	var portrait := dimensions.y > dimensions.x
+	button.custom_minimum_size.y = 144 if portrait else 76
+	button.add_theme_font_size_override("font_size", 35 if portrait else 23)
 	button.add_theme_stylebox_override("normal", panel_style(Color("#263d56"), 7, 6))
 	button.add_theme_stylebox_override("hover", panel_style(Color("#39536d"), 7, 6))
 	button.add_theme_stylebox_override("pressed", panel_style(Color("#477089"), 7, 6))
 	button.pressed.connect(callback)
 	choices.add_child(button)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_instance_valid(touch):
+		touch.reset_input()
+		touch.queue_redraw()

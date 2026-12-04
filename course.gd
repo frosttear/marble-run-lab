@@ -1,5 +1,9 @@
 extends Node3D
 
+const DECK_SHADER := preload("res://art/deck.gdshader")
+const SKY_TOP = [Color("#354e75"), Color("#355761"), Color("#423662")]
+const HORIZON = [Color("#e6a382"), Color("#9bc1bb"), Color("#d4909d")]
+const KEY_COLORS = [Color("#ffdbc2"), Color("#e1fbef"), Color("#ffc8dc")]
 const TITLES = ["BRAKE LINE", "CROSS CURRENT", "LONG FLIGHT"]
 const HINTS = [
 	"Brake on the descent. Stay centered across the narrow bridge.",
@@ -17,12 +21,16 @@ var boost: Area3D
 var goal_distance: float
 var movers: Array[AnimatableBody3D] = []
 var elapsed := 0.0
+var deck_material: ShaderMaterial
 
 
 func build(stage: int, run_seed: int) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([run_seed, stage])
 	accent = PALETTES[posmod(run_seed + stage, PALETTES.size())]
+	deck_material = ShaderMaterial.new()
+	deck_material.shader = DECK_SHADER
+	deck_material.set_shader_parameter("deck", Color("#526478").lerp(accent, 0.18))
 	var mirror := -1.0 if rng.randi_range(0, 1) == 0 else 1.0
 	var phase := rng.randf_range(0, TAU)
 	match stage:
@@ -52,7 +60,8 @@ func build(stage: int, run_seed: int) -> void:
 			track(0, 24 + rng.randf_range(5.0, 6.0), 43, 0.15, 0.15, 9)
 			track(0, 43, 56, 0.15, 0.15, 6)
 			add_finish(52, 0.15)
-	platform_lights()
+	platform_lights(stage)
+	add_scenery(stage)
 
 
 func advance(delta: float) -> void:
@@ -73,10 +82,16 @@ func track(x: float, start: float, end: float, low: float, high: float, width: f
 	var slab := StaticBody3D.new()
 	slab.transform = Transform3D(basis, top - basis.y * 0.27)
 	add_child(slab)
-	box(slab, Vector3(width, 0.54, length), Color("#303e57").lerp(accent, 0.12))
+	var deck := box(slab, Vector3(width, 0.54, length), Color.WHITE)
+	deck.material_override = deck_material
 	for side: float in [-1.0, 1.0]:
 		var rail := box(slab, Vector3(0.085, 0.026, length), accent, false, true)
 		rail.position = Vector3(side * (width / 2 - 0.08), 0.277, 0)
+		var fascia := box(slab, Vector3(0.06, 0.13, length), Color("#243247"), false)
+		fascia.position = Vector3(side * width / 2, -0.13, 0)
+		for i in range(ceili(length / 4.5)):
+			var inset := box(slab, Vector3(0.22, 0.023, 0.36), Color("#ffe0b1"), false, true)
+			inset.position = Vector3(side * (width / 2 - 0.27), 0.278, length / 2 - 0.65 - i * 4.5)
 	# The painted center markers help judge forward speed and the slope.
 	for i in range(1, ceili(length / 3)):
 		var mark := box(slab, Vector3(0.08, 0.016, 0.6), accent.darkened(0.25), false)
@@ -88,6 +103,7 @@ func barrier(x: float, distance: float, floor_y: float, size: Vector3) -> void:
 	body.position = Vector3(x, floor_y + size.y / 2, -distance)
 	add_child(body)
 	box(body, size, DANGER, true, true)
+	stripe_hazard(body, size)
 
 
 func sweeper(distance: float, phase: float, frequency: float) -> void:
@@ -101,6 +117,11 @@ func moving_box(at: Vector3, size: Vector3, color: Color) -> AnimatableBody3D:
 	body.position = at
 	add_child(body)
 	box(body, size, color, true, true)
+	if color == DANGER:
+		stripe_hazard(body, size)
+	else:
+		var deck := box(body, Vector3(size.x - 0.28, 0.018, size.z - 0.28), Color("#557872"), false)
+		deck.position.y = size.y / 2
 	return body
 
 
@@ -166,11 +187,11 @@ func box(parent: Node3D, size: Vector3, color: Color, solid := true, luminous :=
 	return model
 
 
-func platform_lights() -> void:
+func platform_lights(stage: int) -> void:
 	var key := DirectionalLight3D.new()
 	key.rotation_degrees = Vector3(-52, -28, 0)
-	key.light_color = Color("#e5eeff").lerp(accent, 0.18)
-	key.light_energy = 1.2
+	key.light_color = KEY_COLORS[stage]
+	key.light_energy = 1.05
 	key.shadow_enabled = true
 	add_child(key)
 	var fill := DirectionalLight3D.new()
@@ -178,3 +199,43 @@ func platform_lights() -> void:
 	fill.light_color = accent
 	fill.light_energy = 0.45
 	add_child(fill)
+
+
+func make_sky(stage: int) -> Sky:
+	var material := ProceduralSkyMaterial.new()
+	material.sky_top_color = SKY_TOP[stage]
+	material.sky_horizon_color = HORIZON[stage]
+	material.ground_horizon_color = HORIZON[stage].darkened(0.16)
+	material.ground_bottom_color = SKY_TOP[stage].darkened(0.46)
+	material.sun_angle_max = 12.0
+	var sky := Sky.new()
+	sky.sky_material = material
+	sky.radiance_size = Sky.RADIANCE_SIZE_32
+	return sky
+
+
+func stripe_hazard(body: Node3D, size: Vector3) -> void:
+	for i in range(4):
+		var slash := box(body, Vector3(0.11, size.y * 0.68, 0.018), Color("#502d47"), false)
+		slash.position = Vector3((i - 1.5) * size.x / 5, 0, size.z / 2)
+		slash.rotation.z = -0.42
+
+
+func add_scenery(stage: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4100 + stage
+	# Below and outside the runway, these structures make the drop readable.
+	for side: float in [-1.0, 1.0]:
+		for i in range(10):
+			var tall := rng.randf_range(4.0, 15.0)
+			var x := side * rng.randf_range(8.4, 25.0)
+			var z := 3.0 - i * 7.0 + rng.randf_range(-1.2, 1.2)
+			var width := rng.randf_range(1.0, 2.6)
+			var base := Color("#283d52").lerp(HORIZON[stage], 0.16 + 0.022 * i)
+			var column := box(self, Vector3(width, tall, width), base, false)
+			column.position = Vector3(x, -4.2 - tall / 2 + rng.randf_range(-4.5, 1.0), z)
+			var cap := box(self, Vector3(width + 0.44, 0.26, width + 0.44), base.lightened(0.27), false)
+			cap.position = column.position + Vector3.UP * (tall / 2)
+			if i % 3 == 0:
+				var signal_lamp := box(self, Vector3(0.22, 0.62, 0.22), HORIZON[stage].lightened(0.38), false, true)
+				signal_lamp.position = cap.position + Vector3.UP * 0.40
