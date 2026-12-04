@@ -1,19 +1,23 @@
 extends Node3D
 
+const RoundedBlock := preload("res://art/rounded_block.gd")
 const CourseScenery := preload("res://course_scenery.gd")
-const DECK_COLORS = [Color("#bc9478"), Color("#466173"), Color("#826591")]
+const DECK_COLORS = [Color("#ede1d1"), Color("#dfebe7"), Color("#eee3ec")]
 const DECK_SHADER := preload("res://art/deck.gdshader")
-const SKY_TOP = [Color("#354e75"), Color("#355761"), Color("#423662")]
-const HORIZON = [Color("#e6a382"), Color("#9bc1bb"), Color("#d4909d")]
+const SKY_TOP = [Color("#96becd"), Color("#98c8ce"), Color("#acb6d5")]
+const SKY_SHADER := preload("res://art/course_sky.gdshader")
+const HORIZON = [Color("#f5ece2"), Color("#e7f1e9"), Color("#f2e7ee")]
 const KEY_COLORS = [Color("#ffdbc2"), Color("#e1fbef"), Color("#ffc8dc")]
-const TITLES = ["BRAKE LINE", "CROSS CURRENT", "LONG FLIGHT"]
+const TITLES = ["积木花园", "弹弹工坊", "彩虹坡道"]
 const HINTS = [
-	"Brake on the descent. Stay centered across the narrow bridge.",
-	"Pass between the sweepers. Ride the moving platform or hop across its edges.",
-	"Hit the green boost strip straight. The ramp launches you over the gap.",
+	"绕过积木，顺着坡道向前滚。",
+	"看准时机，从移动挡板之间穿过去。",
+	"沿绿色加速带冲上坡道。",
 ]
 const PALETTES = [Color("#51e6cf"), Color("#ffaa70"), Color("#ada5ff"), Color("#72bfff")]
-const DANGER = Color("#ff6679")
+const DANGER = Color("#e07873")
+const BUMPERS = [Color("#e88886"), Color("#f3c46c"), Color("#81c1aa"), Color("#8ebce5"), Color("#b7a1d7")]
+const WIDTH := 8.0
 const BOOST = Color("#bdff73")
 const FINISH = Color("#fff3a2")
 
@@ -24,6 +28,7 @@ var goal_distance: float
 var movers: Array[AnimatableBody3D] = []
 var elapsed := 0.0
 var deck_material: ShaderMaterial
+var toy_meshes: Dictionary = {}
 
 
 func build(stage: int, run_seed: int) -> void:
@@ -38,19 +43,22 @@ func build(stage: int, run_seed: int) -> void:
 	var phase := rng.randf_range(0, TAU)
 	match stage:
 		0:
-			track(0, -3, 9, 0, 0, 7)
-			track(0, 9, 20, 0, -2.8, 7)
-			track(0, 20, 25, -2.8, -2.8, 7)
-			track(0, 25, 37, -2.8, -2.8, rng.randf_range(2.15, 2.85))
-			track(0, 37, 51, -2.8, -2.8, 7)
-			barrier(mirror * 1.8, 42, -2.8, Vector3(2.1, 0.85, 0.65))
+			track(0, -3, 9, 0, 0, WIDTH)
+			peg_rows(6.0, 2, 0, rng)
+			track(0, 9, 20, 0, -2.8, WIDTH)
+			track(0, 20, 25, -2.8, -2.8, WIDTH)
+			track(0, 25, 37, -2.8, -2.8, WIDTH)
+			track(0, 37, 51, -2.8, -2.8, WIDTH)
+			peg_rows(31.0, 2, -2.8, rng)
+			barrier(mirror * 2.05, 42, -2.8, Vector3(2.1, 0.85, 0.65))
 			add_finish(47, -2.8)
 		1:
 			track(0, -3, 23, 0, 0, 8)
 			sweeper(10, phase, rng.randf_range(1.05, 1.45))
 			sweeper(17, phase + PI, rng.randf_range(1.05, 1.45))
-			var ferry := moving_box(Vector3(0, -0.35, -26), Vector3(3.0, 0.55, 5.6), accent)
-			configure_motion(ferry, 1.9, 1.15, phase)
+			track(0, 23, 29, 0, 0, WIDTH)
+			var ferry := moving_box(Vector3(0, 0.40, -26), Vector3(2.9, 0.8, 2.1), accent)
+			configure_motion(ferry, 2.1, 1.15, phase)
 			track(0, 29, 49, 0, 0, 8)
 			sweeper(37, phase + PI / 2, 1.2)
 			add_finish(45, 0)
@@ -59,14 +67,17 @@ func build(stage: int, run_seed: int) -> void:
 			barrier(mirror * 2.55, 9, 0, Vector3(2.0, 0.8, 0.7))
 			strip(16, 0.015, 7.8, 2.0, BOOST)
 			boost = sensor(Vector3(0, 0.65, -16), Vector3(8, 1.4, 2))
-			track(0, 19, 24, 0, 2.1, 8)
-			track(0, 24 + rng.randf_range(5.0, 6.0), 43, 0.15, 0.15, 9)
-			track(0, 43, 56, 0.15, 0.15, 6)
-			add_finish(52, 0.15)
+			track(0, 19, 24, 0, 1.30, WIDTH)
+			track(0, 24, 29, 1.30, 0.0, WIDTH)
+			track(0, 29, 43, 0, 0, WIDTH)
+			peg_rows(36.0, 2, 0, rng)
+			track(0, 43, 56, 0, 0, WIDTH)
+			add_finish(52, 0)
+	backstop()
 	platform_lights(stage)
 	var scenery := CourseScenery.new()
 	add_child(scenery)
-	scenery.build(stage)
+	scenery.build(stage, run_seed)
 
 
 func advance(delta: float) -> void:
@@ -90,13 +101,19 @@ func track(x: float, start: float, end: float, low: float, high: float, width: f
 	var deck := box(slab, Vector3(width, 0.54, length), Color.WHITE)
 	deck.material_override = deck_material
 	for side: float in [-1.0, 1.0]:
-		var rail := box(slab, Vector3(0.085, 0.026, length), accent, false, true)
-		rail.position = Vector3(side * (width / 2 - 0.08), 0.277, 0)
-		var fascia := box(slab, Vector3(0.06, 0.13, length), Color("#243247"), false)
-		fascia.position = Vector3(side * width / 2, -0.13, 0)
-		for i in range(ceili(length / 4.5)):
-			var inset := box(slab, Vector3(0.22, 0.023, 0.36), Color("#ffe0b1"), false, true)
-			inset.position = Vector3(side * (width / 2 - 0.27), 0.278, length / 2 - 0.65 - i * 4.5)
+		var edge := StaticBody3D.new()
+		slab.add_child(edge)
+		edge.position = Vector3(side * (width / 2 + 0.12), 3.0, 0)
+		add_box_collision(edge, Vector3(0.26, 6.0, length + 0.08))
+		var count := maxi(1, ceili(length / 1.8))
+		var span := length / count
+		for i in range(count):
+			var tint: Color = BUMPERS[posmod(roundi(start) + i + (2 if side > 0 else 0), BUMPERS.size())]
+			var trim := toy_block(slab, Vector3(0.78, 0.90, span + 0.025), tint, false)
+			trim.position = Vector3(side * (width / 2 + 0.37), 0.64, -length / 2 + (i + 0.5) * span)
+			if i % 3 == 1:
+				var topper := toy_block(slab, Vector3(0.59, 0.48, 0.66), tint.darkened(0.10), false)
+				topper.position = trim.position + Vector3(0, 0.59, 0)
 	# The painted center markers help judge forward speed and the slope.
 	for i in range(1, ceili(length / 3)):
 		var mark := box(slab, Vector3(0.08, 0.016, 0.6), accent.darkened(0.25), false)
@@ -107,7 +124,7 @@ func barrier(x: float, distance: float, floor_y: float, size: Vector3) -> void:
 	var body := StaticBody3D.new()
 	body.position = Vector3(x, floor_y + size.y / 2, -distance)
 	add_child(body)
-	box(body, size, DANGER, true, true)
+	toy_block(body, size, DANGER, true)
 	stripe_hazard(body, size)
 
 
@@ -121,7 +138,7 @@ func moving_box(at: Vector3, size: Vector3, color: Color) -> AnimatableBody3D:
 	var body := AnimatableBody3D.new()
 	body.position = at
 	add_child(body)
-	box(body, size, color, true, true)
+	toy_block(body, size, color, true)
 	if color == DANGER:
 		stripe_hazard(body, size)
 	else:
@@ -141,14 +158,14 @@ func configure_motion(body: AnimatableBody3D, amplitude: float, frequency: float
 
 func add_finish(distance: float, y: float) -> void:
 	goal_distance = distance
-	finish = sensor(Vector3(0, y + 2.2, -distance), Vector3(5.8, 4.4, 1.0))
-	strip(distance, y + 0.02, 5.8, 0.9, FINISH)
-	for x: float in [-2.6, 2.6]:
+	finish = sensor(Vector3(0, y + 2.2, -distance), Vector3(WIDTH + 0.2, 6.0, 1.0))
+	strip(distance, y + 0.02, WIDTH, 0.9, FINISH)
+	for x: float in [-3.82, 3.82]:
 		var foot := box(self, Vector3(0.56, 0.32, 0.55), Color("#62506a"), false)
 		foot.position = Vector3(x, y + 0.16, -distance)
 		var pillar := box(self, Vector3(0.29, 3.4, 0.28), FINISH, false, true)
 		pillar.position = Vector3(x, y + 1.7, -distance)
-	var lintel := box(self, Vector3(5.4, 0.16, 0.18), FINISH, false, true)
+	var lintel := box(self, Vector3(7.9, 0.28, 0.32), FINISH, false, true)
 	lintel.position = Vector3(0, y + 3.4, -distance)
 	var sign_root := Node3D.new()
 	sign_root.position = Vector3(0, y + 3.41, -distance + 0.17)
@@ -195,26 +212,79 @@ func strip(distance: float, y: float, width: float, depth: float, color: Color) 
 	paint.position = Vector3(0, y, -distance)
 
 
+func backstop() -> void:
+	var wall := StaticBody3D.new()
+	wall.position = Vector3(0, 0.25, 2.7)
+	add_child(wall)
+	toy_block(wall, Vector3(WIDTH + 0.72, 0.52, 0.54), Color("#ad9acc"), false)
+	add_box_collision(wall, Vector3(WIDTH + 0.72, 5.5, 0.54))
+
+
+func peg_rows(distance: float, rows: int, y: float, rng: RandomNumberGenerator) -> void:
+	var geometry := CapsuleMesh.new()
+	geometry.radius = 0.25
+	geometry.height = 1.05
+	geometry.radial_segments = 14
+	geometry.rings = 6
+	for row in range(rows):
+		var row_offset := rng.randf_range(-0.16, 0.16)
+		for lane: float in [-3.0, -1.55, 1.55, 3.0]:
+			var body := StaticBody3D.new()
+			body.position = Vector3(lane + row_offset, y + 0.525, -distance - row * 1.55)
+			add_child(body)
+			var part := MeshInstance3D.new()
+			part.mesh = geometry
+			var finish_color: Color = BUMPERS[rng.randi_range(0, BUMPERS.size() - 1)]
+			part.material_override = make_material(finish_color, false)
+			body.add_child(part)
+			var hit := CollisionShape3D.new()
+			var collider := CapsuleShape3D.new()
+			collider.radius = geometry.radius
+			collider.height = geometry.height
+			hit.shape = collider
+			body.add_child(hit)
+
+
+func toy_block(parent: Node3D, size: Vector3, tint: Color, solid: bool) -> MeshInstance3D:
+	var model := MeshInstance3D.new()
+	if not toy_meshes.has(size):
+		toy_meshes[size] = RoundedBlock.make(size)
+	model.mesh = toy_meshes[size]
+	model.material_override = make_material(tint, false)
+	parent.add_child(model)
+	if solid:
+		add_box_collision(parent, size)
+	return model
+
+
+func add_box_collision(parent: Node3D, size: Vector3) -> void:
+	var hitbox := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = size
+	hitbox.shape = shape
+	parent.add_child(hitbox)
+
+
+func make_material(color: Color, luminous: bool) -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.albedo_color = color
+	material.roughness = 0.64
+	if luminous:
+		material.emission_enabled = true
+		material.emission = color
+		material.emission_energy_multiplier = 0.22
+	return material
+
+
 func box(parent: Node3D, size: Vector3, color: Color, solid := true, luminous := false) -> MeshInstance3D:
 	var model := MeshInstance3D.new()
 	var geometry := BoxMesh.new()
 	geometry.size = size
 	model.mesh = geometry
-	var material := StandardMaterial3D.new()
-	material.albedo_color = color
-	material.roughness = 0.62
-	if luminous:
-		material.emission_enabled = true
-		material.emission = color
-		material.emission_energy_multiplier = 0.29
-	model.material_override = material
+	model.material_override = make_material(color, luminous)
 	parent.add_child(model)
 	if solid:
-		var hitbox := CollisionShape3D.new()
-		var shape := BoxShape3D.new()
-		shape.size = size
-		hitbox.shape = shape
-		parent.add_child(hitbox)
+		add_box_collision(parent, size)
 	return model
 
 
@@ -222,23 +292,24 @@ func platform_lights(stage: int) -> void:
 	var key := DirectionalLight3D.new()
 	key.rotation_degrees = Vector3(-52, -28, 0)
 	key.light_color = KEY_COLORS[stage]
-	key.light_energy = 1.05
+	key.light_energy = 0.76
 	key.shadow_enabled = true
 	add_child(key)
 	var fill := DirectionalLight3D.new()
 	fill.rotation_degrees = Vector3(-34, 148, 0)
 	fill.light_color = accent
-	fill.light_energy = 0.45
+	fill.light_energy = 0.17
 	add_child(fill)
 
 
 func make_sky(stage: int) -> Sky:
-	var material := ProceduralSkyMaterial.new()
-	material.sky_top_color = SKY_TOP[stage]
-	material.sky_horizon_color = HORIZON[stage]
-	material.ground_horizon_color = HORIZON[stage].darkened(0.16)
-	material.ground_bottom_color = SKY_TOP[stage].darkened(0.46)
-	material.sun_angle_max = 12.0
+	var material := ShaderMaterial.new()
+	material.shader = SKY_SHADER
+	material.set_shader_parameter("zenith", SKY_TOP[stage])
+	material.set_shader_parameter("horizon", HORIZON[stage])
+	material.set_shader_parameter("nadir", SKY_TOP[stage].darkened(0.56))
+	material.set_shader_parameter("cloud_tint", Color("#fff8f1"))
+	material.set_shader_parameter("night", 0.15 if stage == 2 else 0.0)
 	var sky := Sky.new()
 	sky.sky_material = material
 	sky.radiance_size = Sky.RADIANCE_SIZE_32

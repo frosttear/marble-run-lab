@@ -3,13 +3,14 @@ extends Node3D
 const Course := preload("res://course.gd")
 const TouchControls := preload("res://touch_controls.gd")
 const CatModel := preload("res://cat_model.gd")
+const UI_FONT := preload("res://art/PlaygroundSansSC.otf")
 const RADIUS := 0.42
-const UPGRADES = ["Power steering", "Strong brakes", "Higher hop"]
-const PERKS = ["More drive force", "Shorter stopping distance", "Higher jump impulse"]
+const UPGRADES = ["灵活转向", "强力刹车", "轻盈起跳"]
+const PERKS = ["提高推力", "缩短制动距离", "跳得更高"]
 
 var stage := 0
 var run_seed := 2718
-var attempts := 0
+var recoveries := 0
 var upgrades: Array[int] = [0, 0, 0]
 var course: Course
 var ball: RigidBody3D
@@ -23,6 +24,9 @@ var camera: Camera3D
 var world: WorldEnvironment
 var active := false
 var stage_time := 0.0
+var clock_running := false
+var splits: Array[float] = []
+var safe_position := Vector3(0, RADIUS + 0.08, 0)
 var peak_speed := 0.0
 var previous_velocity := Vector3.ZERO
 var acceleration := 0.0
@@ -48,7 +52,11 @@ func _ready() -> void:
 	world.environment.background_mode = Environment.BG_SKY
 	world.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	world.environment.ambient_light_color = Color("#bdd3eb")
-	world.environment.ambient_light_energy = 0.54
+	world.environment.ambient_light_energy = 0.27
+	world.environment.ambient_light_sky_contribution = 0.0
+	world.environment.fog_enabled = true
+	world.environment.fog_density = 0.010
+	world.environment.fog_sky_affect = 0.0
 	add_child(world)
 	camera = Camera3D.new()
 	camera.fov = 60
@@ -81,6 +89,7 @@ func load_stage() -> void:
 	add_child(course)
 	course.build(stage, run_seed)
 	world.environment.sky = course.make_sky(stage)
+	world.environment.fog_light_color = Course.HORIZON[stage]
 	ball = make_ball()
 	touch.prepare(true)
 	course.finish.body_entered.connect(on_finish)
@@ -88,15 +97,17 @@ func load_stage() -> void:
 		course.boost.body_entered.connect(on_boost)
 	active = true
 	stage_time = 0.0
+	clock_running = false
+	safe_position = Vector3(0, RADIUS + 0.08, 0)
 	peak_speed = 0.0
 	acceleration = 0.0
 	previous_velocity = Vector3.ZERO
 	update_camera(1.0)
 	overlay.hide()
-	title.text = "%02d / 03    %s" % [stage + 1, Course.TITLES[stage]]
-	title.add_theme_color_override("font_color", course.accent)
+	title.text = "第 %d 关 / 共 3 关    %s" % [stage + 1, Course.TITLES[stage]]
+	title.add_theme_color_override("font_color", course.accent.darkened(0.48))
 	subtitle.text = Course.HINTS[stage]
-	print("GLASSLINE start stage=%d seed=%d retries=%d" % [stage + 1, run_seed, attempts])
+	print("GLASSLINE start stage=%d seed=%d" % [stage + 1, run_seed])
 
 
 func make_ball() -> RigidBody3D:
@@ -120,7 +131,7 @@ func make_ball() -> RigidBody3D:
 	body.add_child(collision)
 	var cat := CatModel.new()
 	cat.name = "Tabby"
-	cat.rotation.y = -0.30
+	cat.rotation = Vector3(-0.38, -0.22, 0)
 	cat.build(RADIUS * 1.05)
 	body.add_child(cat)
 	add_child(body)
@@ -129,11 +140,6 @@ func make_ball() -> RigidBody3D:
 func _physics_process(delta: float) -> void:
 	if not active:
 		return
-	if ball.position.y < -9:
-		retry.call_deferred()
-		active = false
-		return
-	stage_time += delta
 	course.advance(delta)
 	var velocity := ball.linear_velocity
 	acceleration = (velocity - previous_velocity).length() / delta
@@ -142,16 +148,27 @@ func _physics_process(delta: float) -> void:
 	var direction := Input.get_vector("left", "right", "forward", "back")
 	direction = (direction + touch.movement).limit_length()
 	var drive := Vector3(direction.x, 0, direction.y)
+	var wants_hop := touch.take_hop() or Input.is_action_just_pressed("hop")
+	clock_running = clock_running or not direction.is_zero_approx() or wants_hop
+	if clock_running:
+		stage_time += delta
+	if ball.position.y < -7.0 or absf(ball.position.x) > Course.WIDTH / 2.0 + 1.0:
+		recoveries += 1
+		ball.linear_velocity = Vector3.ZERO
+		ball.angular_velocity = Vector3.ZERO
+		ball.position = safe_position
+		return
 	var planar := Vector3(velocity.x, 0, velocity.z)
 	var grounded := on_ground()
+	if grounded and absf(ball.position.x) < Course.WIDTH / 2.0 - RADIUS:
+		safe_position = ball.position + Vector3.UP * 0.065
 	if Input.is_action_pressed("brake") or touch.braking:
 		var brake_strength := 4.0 + upgrades[1] * 1.7
 		ball.apply_central_force((-planar * brake_strength).limit_length(44.0))
 	elif drive.length_squared() > 0 and planar.dot(drive.normalized()) < 11.0:
 		var power := 19.0 + upgrades[0] * 3.0
 		ball.apply_central_force(drive * power * (1.0 if grounded else 0.38))
-	var touch_hop := touch.take_hop()
-	if grounded and (touch_hop or Input.is_action_just_pressed("hop")):
+	if grounded and wants_hop:
 		ball.apply_central_impulse(Vector3.UP * (4.15 + upgrades[2] * 0.7))
 
 
@@ -169,12 +186,12 @@ func _process(delta: float) -> void:
 	footer.visible = not touch.touch_device
 	quick_actions.visible = touch.touch_device and active
 
-	var speed := ball.linear_velocity.length()
-	stats.text = "%05.1f m/s     %05.1f s     Seed %d     Retries %d" % [speed, stage_time, run_seed, attempts]
+	var elapsed := completed_time() if not active else completed_time() + stage_time
+	stats.text = "本关 %s     总计 %s" % [time_text(stage_time), time_text(elapsed)]
 	progress.value = clampf(-ball.position.z / course.goal_distance, 0.0, 1.0)
 	if lab_visible:
 		var backend := str(ProjectSettings.get_setting("physics/3d/physics_engine"))
-		lab.text = "%s  |  %d Hz  |  CCD on\nPeak %05.1f m/s  |  Accel. %05.1f m/s²\nPosition %s" % [
+		lab.text = "物理引擎 %s  |  %d 赫兹  |  连续碰撞检测开启\n最高速度 %05.1f 米/秒  |  加速度 %05.1f 米/秒²\n位置 %s" % [
 			backend, Engine.physics_ticks_per_second, peak_speed, acceleration, str(ball.position.snapped(Vector3.ONE * 0.01)),
 		]
 
@@ -205,17 +222,16 @@ func on_finish(body: Node3D) -> void:
 
 
 func finish_stage() -> void:
+	splits.append(stage_time)
 	touch.prepare(false)
 	ball.freeze = true
-	print("GLASSLINE clear stage=%d seed=%d time=%.2f peak=%.2f retries=%d" % [
-		stage + 1, run_seed, stage_time, peak_speed, attempts,
-	])
+	print("GLASSLINE clear stage=%d seed=%d time=%.2f total=%.2f" % [stage + 1, run_seed, stage_time, completed_time()])
 	if stage == 2:
-		show_panel("RUN COMPLETE", "All three courses cleared · Seed %d · %d retries" % [run_seed, attempts])
-		add_choice("New run  ·  N", new_run.bind(true))
-		add_choice("Replay this seed  ·  R", new_run.bind(false))
+		show_panel("总用时  " + time_text(completed_time()), "分段用时    %s   /   %s   /   %s" % [time_text(splits[0]), time_text(splits[1]), time_text(splits[2])])
+		add_choice("新开一局  ·  N", new_run.bind(true))
+		add_choice("再跑一次  ·  R", new_run.bind(false))
 	else:
-		show_panel("COURSE CLEAR", "Choose a perk for the rest of this run.")
+		show_panel("本关用时  " + time_text(stage_time), "选一个强化，继续下一关。")
 		for index in UPGRADES.size():
 			add_choice("%d   %s  /  %s" % [index + 1, UPGRADES[index], PERKS[index]], pick_upgrade.bind(index))
 
@@ -228,16 +244,24 @@ func pick_upgrade(index: int) -> void:
 	load_stage()
 
 
-func retry() -> void:
-	attempts += 1
-	load_stage()
+func completed_time() -> float:
+	var total := 0.0
+	for split in splits:
+		total += split
+	return total
+
+
+func time_text(seconds: float) -> String:
+	var tenths := floori(seconds * 10)
+	return "%d:%02d.%d" % [tenths / 600, (tenths / 10) % 60, tenths % 10]
 
 
 func new_run(new_seed: bool) -> void:
 	if new_seed:
 		run_seed = int(randi_range(1000, 999999))
 	stage = 0
-	attempts = 0
+	recoveries = 0
+	splits.clear()
 	upgrades = [0, 0, 0]
 	load_stage()
 
@@ -250,9 +274,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			lab_visible = not lab_visible
 			lab.visible = lab_visible
 		KEY_R:
-			if active:
-				retry()
-			elif stage == 2 and overlay.visible:
+			if stage == 2 and overlay.visible:
 				new_run(false)
 		KEY_N:
 			new_run(true)
@@ -267,16 +289,19 @@ func create_hud() -> void:
 	var hud := Control.new()
 	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var ui_theme := Theme.new()
+	ui_theme.default_font = UI_FONT
+	hud.theme = ui_theme
 	layer.add_child(hud)
 	hud_top = VBoxContainer.new()
 	var top := hud_top
 	top.position = Vector2(34, 28)
 	top.add_theme_constant_override("separation", 7)
 	hud.add_child(top)
-	wordmark = label(top, "T A B B Y   T R A I L", 16, Color("#f3e6db"))
+	wordmark = label(top, "羊羊大闯关", 16, Color("#49384f"))
 	title = label(top, "", 35)
-	subtitle = label(top, "", 17, Color("#e2ebfa"))
-	stats = label(top, "", 16, Color("#f3e6db"))
+	subtitle = label(top, "", 17, Color("#4a3e50"))
+	stats = label(top, "", 16, Color("#49384f"))
 	progress = ProgressBar.new()
 	progress.custom_minimum_size = Vector2(0, 5)
 	progress.max_value = 1.0
@@ -286,7 +311,7 @@ func create_hud() -> void:
 	top.add_child(progress)
 	lab = label(top, "", 15, Color("#a9edff"))
 	lab.hide()
-	footer = label(hud, "WASD / ARROWS  Drive     SHIFT  Brake     SPACE  Hop     R  Retry     N  New seed     F1  Telemetry", 17)
+	footer = label(hud, "方向键 / WASD 移动    Shift 刹车    空格 跳跃    N 新开一局", 17)
 	footer.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	footer.position += Vector2(34, -31)
 	touch = TouchControls.new()
@@ -294,15 +319,14 @@ func create_hud() -> void:
 	quick_actions = HBoxContainer.new()
 	quick_actions.add_theme_constant_override("separation", 14)
 	hud.add_child(quick_actions)
-	for label_text in ["Retry", "New run"]:
+	for label_text in ["新开一局"]:
 		var quick := Button.new()
 		quick.text = label_text
 		quick.custom_minimum_size = Vector2(132, 85)
 		quick.add_theme_font_size_override("font_size", 26)
 		quick.add_theme_stylebox_override("normal", panel_style(Color("#172733cf"), 14, 10))
 		quick_actions.add_child(quick)
-	quick_actions.get_child(0).pressed.connect(retry)
-	quick_actions.get_child(1).pressed.connect(new_run.bind(true))
+	quick_actions.get_child(0).pressed.connect(new_run.bind(true))
 	quick_actions.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	quick_actions.offset_top = 26
 	quick_actions.hide()
@@ -312,7 +336,7 @@ func create_hud() -> void:
 	result_panel = PanelContainer.new()
 	var panel := result_panel
 	panel.custom_minimum_size.x = 470
-	panel.add_theme_stylebox_override("panel", panel_style(Color("#16243a"), 14, 27))
+	panel.add_theme_stylebox_override("panel", panel_style(Color("#f6eee5"), 16, 27))
 	overlay.add_child(panel)
 	choices = VBoxContainer.new()
 	choices.add_theme_constant_override("separation", 11)
@@ -324,27 +348,27 @@ func create_hud() -> void:
 func resize_hud() -> void:
 	var dimensions := get_viewport().get_visible_rect().size
 	var portrait := dimensions.y > dimensions.x
-	wordmark.add_theme_font_size_override("font_size", 30 if portrait else 16)
+	wordmark.add_theme_font_size_override("font_size", 47 if portrait else 29)
 	title.add_theme_font_size_override("font_size", 51 if portrait else 35)
 	subtitle.add_theme_font_size_override("font_size", 36 if portrait else 17)
 	subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if portrait else TextServer.AUTOWRAP_OFF
 	hud_top.size.x = 760 if portrait else 0
-	stats.add_theme_font_size_override("font_size", 31 if portrait else 16)
+	stats.add_theme_font_size_override("font_size", 35 if portrait else 22)
 	result_panel.custom_minimum_size.x = 880 if portrait else 470
-	quick_actions.offset_left = -346 if portrait else -304
+	quick_actions.offset_left = -209 if portrait else -166
 	quick_actions.offset_right = -26
 	for child in quick_actions.get_children():
-		child.custom_minimum_size = Vector2(153, 146) if portrait else Vector2(132, 85)
+		child.custom_minimum_size = Vector2(183, 146) if portrait else Vector2(132, 85)
 		child.add_theme_font_size_override("font_size", 35 if portrait else 26)
 
 
-func label(parent: Control, value: String, size: int, color := Color("#f2f6ff")) -> Label:
+func label(parent: Control, value: String, size: int, color := Color("#41364a")) -> Label:
 	var item := Label.new()
 	item.text = value
 	item.add_theme_font_size_override("font_size", size)
 	item.add_theme_color_override("font_color", color)
-	item.add_theme_color_override("font_outline_color", Color("#172733"))
-	item.add_theme_constant_override("outline_size", 5)
+	item.add_theme_color_override("font_outline_color", Color("#fff7ed"))
+	item.add_theme_constant_override("outline_size", 3)
 	parent.add_child(item)
 	return item
 
@@ -363,7 +387,7 @@ func show_panel(heading: String, detail: String) -> void:
 		choices.remove_child(child)
 		child.queue_free()
 	var portrait := get_viewport().get_visible_rect().size.y > get_viewport().get_visible_rect().size.x
-	label(choices, heading, 52 if portrait else 31, course.accent)
+	label(choices, heading, 52 if portrait else 31, course.accent.darkened(0.51))
 	label(choices, detail, 34 if portrait else 22)
 	overlay.show()
 

@@ -1,6 +1,7 @@
 extends Node3D
 
 const FUR := preload("res://art/tabby_fur.gdshader")
+const FACE_ALBEDO := preload("res://art/tabby-face-albedo.png")
 
 var sphere: SphereMesh
 
@@ -16,44 +17,24 @@ func build(radius: float) -> void:
 	var body_fur := ShaderMaterial.new()
 	body_fur.shader = FUR
 	var head_fur := body_fur.duplicate() as ShaderMaterial
-	head_fur.set_shader_parameter("head", 1.0)
-	var cream := color("#e2d9c8")
-	var dark := color("#393037")
-	var pink := color("#bc7778")
-	var silver := color("#a39a99")
+	head_fur.set_shader_parameter("face", true)
+	head_fur.set_shader_parameter("face_albedo", FACE_ALBEDO)
+	var cream := color("#cdc6b7")
+	var dark := color("#332e2e")
+	var pink := color("#a88480")
+	var silver := color("#a49e98")
 
 	ellipsoid(Vector3(0, -0.05, -0.13), Vector3(0.91, 0.88, 0.83), body_fur)
 	ellipsoid(Vector3(0, -0.30, 0.52), Vector3(0.56, 0.53, 0.38), cream)
-	ellipsoid(Vector3(0, 0.24, 0.52), Vector3(0.62, 0.55, 0.49), head_fur)
+	ellipsoid(Vector3(0, 0.24, 0.53), Vector3(0.63, 0.54, 0.49), head_fur)
 
 	for side: float in [-1.0, 1.0]:
 		var tilt := -side * 0.34
-		var ear := ellipsoid(Vector3(side * 0.41, 0.69, 0.48), Vector3(0.205, 0.34, 0.155), silver)
+		var ear := ellipsoid(Vector3(side * 0.42, 0.68, 0.48), Vector3(0.185, 0.29, 0.145), silver)
 		ear.rotation.z = tilt
-		var inner := ellipsoid(Vector3(side * 0.44, 0.73, 0.606), Vector3(0.118, 0.225, 0.047), pink)
+		var inner := ellipsoid(Vector3(side * 0.45, 0.71, 0.597), Vector3(0.108, 0.19, 0.045), pink)
 		inner.rotation.z = tilt
-		ellipsoid(Vector3(side * 0.19, -0.079, 0.915), Vector3(0.215, 0.136, 0.107), cream)
 		ellipsoid(Vector3(side * 0.26, -0.42, 0.71), Vector3(0.23, 0.19, 0.19), cream)
-		# Closed eyes rise at the center and follow the cheek curvature.
-		var eye: PackedVector3Array = []
-		for i in range(9):
-			var t := i / 8.0
-			eye.append(Vector3(side * (0.085 + 0.39 * t), 0.205 + 0.094 * sin(PI * t), 1.011 - 0.155 * t * t))
-		tube(eye, 0.021, dark)
-		for row in range(2):
-			var y := -0.054 - row * 0.055
-			tube(PackedVector3Array([
-				Vector3(side * 0.24, y, 1.014),
-				Vector3(side * 0.45, y + 0.012, 0.959),
-				Vector3(side * 0.57, y - 0.023 + row * 0.034, 0.913),
-			]), 0.009, cream)
-
-	ellipsoid(Vector3(0, 0.011, 1.013), Vector3(0.097, 0.061, 0.058), pink)
-	tube(PackedVector3Array([
-		Vector3(-0.12, -0.115, 1.013), Vector3(-0.058, -0.132, 1.018),
-		Vector3(0, -0.102, 1.022), Vector3(0.058, -0.132, 1.018),
-		Vector3(0.12, -0.115, 1.013),
-	]), 0.009, dark)
 
 	var tail: PackedVector3Array = []
 	for i in range(33):

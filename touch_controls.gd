@@ -1,5 +1,6 @@
 extends Control
 
+const UI_FONT := preload("res://art/PlaygroundSansSC.otf")
 const STICK_RADIUS := 74.0
 const BUTTON_RADIUS := 55.0
 const INK := Color("#fff3dc")
@@ -108,8 +109,8 @@ func _draw() -> void:
 	draw_circle(stick_center() + movement * 47 * control_scale(), 24 * control_scale(), Color("#f5d5ae"))
 	draw_disc(brake_center(), BUTTON_RADIUS, braking)
 	draw_disc(hop_center(), BUTTON_RADIUS, false)
-	draw_caption(brake_center(), "BRAKE")
-	draw_caption(hop_center(), "HOP")
+	draw_caption(brake_center(), "刹车")
+	draw_caption(hop_center(), "跳跃")
 
 
 func draw_disc(center: Vector2, radius: float, pressed: bool) -> void:
@@ -120,7 +121,7 @@ func draw_disc(center: Vector2, radius: float, pressed: bool) -> void:
 
 
 func draw_caption(center: Vector2, caption: String) -> void:
-	var font := ThemeDB.fallback_font
+	var font := UI_FONT
 	var font_size := roundi(24 * control_scale())
 	var width := font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 	draw_string(font, center + Vector2(-width / 2, 7), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, INK)

@@ -26,8 +26,8 @@ func setup() -> void:
 
 func step() -> void:
 	frame += 1
-	if frame > 3400 or game.attempts > 0:
-		printerr("FAIL stage=", game.stage + 1, " pos=", game.ball.position, " retries=", game.attempts)
+	if frame > 3400 or game.recoveries > 0:
+		printerr("FAIL stage=", game.stage + 1, " pos=", game.ball.position, " recoveries=", game.recoveries)
 		quit(1)
 		return
 	if game.stage != last_stage:
