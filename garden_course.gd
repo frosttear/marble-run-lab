@@ -16,6 +16,9 @@ const CENTERS := [
 ]
 const WIDTH := 5.2
 const STEP := 2.5
+const WALL_INSET := 0.32
+const WALL_DEPTH := 1.0
+const WALL_OVERLAP := 0.16
 const COLORS := [Color("#e48680"), Color("#e7ba69"), Color("#78b6a1"), Color("#89b4db"), Color("#b09acd")]
 const RoundedBlock := preload("res://art/rounded_block.gd")
 
@@ -81,7 +84,9 @@ func build(deck: Material, seed_value: int) -> void:
 func build_road(start: float, end: float, deck: Material) -> void:
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var walls := PackedVector3Array()
+	var walls := StaticBody3D.new()
+	walls.name = "AirWalls"
+	add_child(walls)
 	var shoulders := SurfaceTool.new()
 	shoulders.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in range(roundi((end - start) / STEP)):
@@ -98,7 +103,7 @@ func build_road(start: float, end: float, deck: Material) -> void:
 				quad(shoulders, front + lift, inset_front, inset_back, back + lift)
 			else:
 				quad(shoulders, inset_front, front + lift, back + lift, inset_back)
-			walls.append_array([front, back, back + Vector3.UP * 5.5, front, back + Vector3.UP * 5.5, front + Vector3.UP * 5.5])
+			add_air_wall(walls, front, back, side)
 	surface.generate_normals()
 	var mesh := surface.commit()
 	var road := MeshInstance3D.new()
@@ -112,7 +117,6 @@ func build_road(start: float, end: float, deck: Material) -> void:
 	trim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(trim)
 	var collision := mesh.get_faces()
-	collision.append_array(walls)
 	if start < 0:
 		var left := edge(-3.5, -1, 0.0)
 		var right := edge(-3.5, 1, 0.0)
@@ -125,6 +129,22 @@ func build_road(start: float, end: float, deck: Material) -> void:
 	hit.shape = shape
 	body.add_child(hit)
 	add_child(body)
+
+
+func add_air_wall(parent: StaticBody3D, front: Vector3, back: Vector3, side: float) -> void:
+	# Extend both ends so curved pieces and independently built chunks overlap.
+	var overlap := (back - front).normalized() * WALL_OVERLAP
+	var wall := ConvexPolygonShape3D.new()
+	var points := PackedVector3Array()
+	for endpoint: Vector3 in [front - overlap, back + overlap]:
+		var inner := endpoint - Vector3.RIGHT * side * WALL_INSET
+		var outer := inner + Vector3.RIGHT * side * WALL_DEPTH
+		points.append_array([inner - Vector3.UP, outer - Vector3.UP,
+			inner + Vector3.UP * 6.0, outer + Vector3.UP * 6.0])
+	wall.points = points
+	var collider := CollisionShape3D.new()
+	collider.shape = wall
+	parent.add_child(collider)
 
 
 func edge(z: float, side: float, inset: float) -> Vector3:

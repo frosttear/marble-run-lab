@@ -125,8 +125,8 @@ func track(x: float, start: float, end: float, low: float, high: float, width: f
 	for side: float in [-1.0, 1.0]:
 		var edge := StaticBody3D.new()
 		slab.add_child(edge)
-		edge.position = Vector3(side * (width / 2 + 0.12), 3.0, 0)
-		add_box_collision(edge, Vector3(0.26, 6.0, length + 0.08))
+		edge.position = Vector3(side * (width / 2 + 0.14), 2.5, 0)
+		add_box_collision(edge, Vector3(0.76, 7.0, length + 0.40))
 		var count := maxi(1, ceili(length / 1.8))
 		var span := length / count
 		for i in range(count):
