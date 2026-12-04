@@ -34,6 +34,9 @@ var planter := CylinderMesh.new()
 var batches: Dictionary = {}
 var palette: Dictionary = {}
 var gates: Array[AnimatableBody3D] = []
+var collectibles: Array[Area3D] = []
+var collectible_visuals: Array[Node3D] = []
+var boosts: Array[Area3D] = []
 var stage_clock := 0.0
 
 
@@ -68,6 +71,9 @@ static func lane(z: float, side: float) -> float:
 
 func advance(delta: float) -> void:
 	stage_clock += delta
+	for visual in collectible_visuals:
+		if is_instance_valid(visual):
+			visual.rotate_y(delta * 1.8)
 	for i in range(gates.size()):
 		var z: float = MOVING_GATES[i]
 		gates[i].position.x = center(z) + 2.9 * sin(stage_clock * (1.12 + i * 0.17) + i * 2.08)
@@ -106,7 +112,114 @@ func build(deck: Material, seed_value: int) -> void:
 		build_spring(pad)
 	for barrier: Vector2 in CHICANES:
 		chicane(barrier.x, barrier.y)
+	build_pickups(rng)
+	build_boost_pads()
+	build_shortcut_signs()
+	build_boost_lane()
 	flush_props()
+
+
+func build_pickups(rng: RandomNumberGenerator) -> void:
+	for z in range(18, 890, 27):
+		var offset := 0.0
+		if z >= FORK_START and z <= FORK_END:
+			offset = -3.35
+		var x := center(float(z)) + offset + rng.randf_range(-0.12, 0.12)
+		add_pickup(Vector3(x, height(float(z)) + 1.02, -float(z)), false)
+	for i in range(10):
+		var z := 30.0 + i * 88.0
+		var side := -1.55 if i % 2 == 0 else 1.55
+		add_pickup(Vector3(center(z) + side, height(z) + 1.12, -z), true)
+
+
+func add_pickup(at: Vector3, is_snack: bool) -> void:
+	var area := Area3D.new()
+	area.position = at
+	area.collision_layer = 0
+	area.collision_mask = 2
+	area.set_meta("pickup_kind", "snack" if is_snack else "coin")
+	add_child(area)
+	var hit := CollisionShape3D.new()
+	var sphere := SphereShape3D.new()
+	sphere.radius = 0.62 if is_snack else 0.48
+	hit.shape = sphere
+	area.add_child(hit)
+	var visual := Node3D.new()
+	area.add_child(visual)
+	if is_snack:
+		var fish := SphereMesh.new()
+		fish.radius = 0.28
+		fish.height = 0.56
+		var body := MeshInstance3D.new()
+		body.mesh = fish
+		body.material_override = pickup_material(Color("#f2c879"))
+		visual.add_child(body)
+		var tail := SphereMesh.new()
+		tail.radius = 0.14
+		tail.height = 0.28
+		var fin := MeshInstance3D.new()
+		fin.mesh = tail
+		fin.position.x = -0.28
+		fin.scale = Vector3(0.8, 1.2, 0.5)
+		fin.material_override = pickup_material(Color("#ed9f69"))
+		visual.add_child(fin)
+	else:
+		var coin := CylinderMesh.new()
+		coin.top_radius = 0.34
+		coin.bottom_radius = 0.34
+		coin.height = 0.09
+		coin.radial_segments = 20
+		var mesh := MeshInstance3D.new()
+		mesh.mesh = coin
+		mesh.material_override = pickup_material(Color("#ffd85e"))
+		visual.add_child(mesh)
+	collectibles.append(area)
+	collectible_visuals.append(visual)
+
+
+func pickup_material(tint: Color) -> StandardMaterial3D:
+	var result := StandardMaterial3D.new()
+	result.albedo_color = tint
+	result.roughness = 0.25
+	result.metallic = 0.25
+	result.emission_enabled = true
+	result.emission = tint
+	result.emission_energy_multiplier = 0.5
+	return result
+
+
+func build_shortcut_signs() -> void:
+	for z in [446.0, 470.0, 525.0, 548.0]:
+		var p := Vector3(lane(z, -1.0), height(z) + 2.2, -z)
+		put(block, p, Vector3(1.35, 0.38, 0.18), Color("#7bd9aa"))
+		for arrow in range(3):
+			put(marker, p + Vector3(0, 0, -0.12 - arrow * 0.18), Vector3(0.24, 0.08, 0.12), Color("#fff2ad"))
+
+
+func build_boost_lane() -> void:
+	for z in [457.0, 469.0, 481.0, 493.0, 505.0, 517.0, 529.0]:
+		var p := Vector3(lane(z, -1.0), height(z) + 0.045, -z)
+		put(marker, p, Vector3(3.35, 0.04, 4.3), Color("#60e7be"))
+		put(marker, p + Vector3(0, 0.04, 0), Vector3(0.28, 0.04, 2.5), Color("#eaffc6"))
+
+
+func build_boost_pads() -> void:
+	for z in [181.0, 291.0, 468.0, 632.0, 786.0]:
+		var side := -3.35 if z >= FORK_START and z <= FORK_END else 0.0
+		var x := center(z) + side
+		var area := Area3D.new()
+		area.position = Vector3(x, height(z) + 0.56, -z)
+		area.collision_layer = 0
+		area.collision_mask = 2
+		var hit := CollisionShape3D.new()
+		var shape := BoxShape3D.new()
+		shape.size = Vector3(3.0, 1.3, 2.8)
+		hit.shape = shape
+		area.add_child(hit)
+		add_child(area)
+		boosts.append(area)
+		for arrow in range(3):
+			put(marker, Vector3(x, height(z) + 0.085, -z - (arrow - 1) * 0.72), Vector3(1.8, 0.045, 0.18), Color("#63e8bd"))
 
 
 func build_road(start: float, end: float, deck: Material) -> void:

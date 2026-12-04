@@ -72,6 +72,9 @@ var lab: Label
 var title: Label
 var subtitle: Label
 var stats: Label
+var pickup_label: Label
+var snack_count := 0
+var coin_count := 0
 var progress: ProgressBar
 var overlay: CenterContainer
 var choices: VBoxContainer
@@ -160,8 +163,10 @@ func load_stage() -> void:
 		set_starting_grid()
 	touch.prepare(true)
 	course.finish.body_entered.connect(on_finish)
-	if course.boost:
-		course.boost.body_entered.connect(on_boost)
+	for boost_pad in course.boosts:
+		boost_pad.body_entered.connect(on_boost)
+	for pickup in course.collectibles:
+		pickup.body_entered.connect(on_pickup.bind(pickup))
 	active = true
 	stage_time = 0.0
 	clock_running = false
@@ -258,7 +263,8 @@ func _physics_process(delta: float) -> void:
 	update_jump(delta, wants_hop, grounded, forward)
 	if grounded and lateral < width - RADIUS:
 		safe_position = ball.position + Vector3.UP * 0.065
-	var cap := course.speed_limit(ball.position)
+	var snack_bonus := snack_acceleration()
+	var cap := course.speed_limit(ball.position) * snack_bonus
 	if grounded and cap < 8.0 and planar.length() > cap:
 		ball.apply_central_force(-planar.normalized() * (planar.length() - cap) * 6.0)
 	if course.garden and sector_times.size() < Course.Garden.SPLITS.size():
@@ -269,7 +275,7 @@ func _physics_process(delta: float) -> void:
 		ball.apply_central_force((-planar * brake_strength).limit_length(44.0))
 	elif drive.length_squared() > 0 and planar.dot(drive.normalized()) < cap:
 		var power := 19.0 + upgrades[0] * 3.0
-		ball.apply_central_force(drive * power * (1.0 if grounded else 0.38))
+		ball.apply_central_force(drive * power * snack_bonus * (1.0 if grounded else 0.38))
 
 
 func reset_jump() -> void:
@@ -345,6 +351,8 @@ func _process(delta: float) -> void:
 
 	var elapsed := completed_time() if not active else completed_time() + stage_time
 	stats.text = "本关 %s     总计 %s" % [time_text(stage_time), time_text(elapsed)]
+	pickup_label.text = "速度 %d 公里/时    金币 %d    零食 %d/10（加速 +%d%%）" % [
+		roundi(ball.linear_velocity.length() * 3.6), coin_count, mini(snack_count, 10), mini(snack_count, 10)]
 	if not opponents.is_empty():
 		stats.text = "用时 %s" % time_text(stage_time)
 		var difficulty := "目标第一" if is_adventure() else ("轻松" if race_difficulty == 0 else "挑战")
@@ -391,10 +399,27 @@ func on_boost(body: Node3D) -> void:
 		apply_boost.call_deferred()
 
 
+func on_pickup(body: Node3D, pickup: Area3D) -> void:
+	if not active or body != ball or not is_instance_valid(pickup) or pickup.get_meta("collected", false):
+		return
+	pickup.set_meta("collected", true)
+	if pickup.get_meta("pickup_kind", "coin") == "snack":
+		snack_count = mini(snack_count + 1, 10)
+	else:
+		coin_count += 1
+	pickup.set_deferred("monitoring", false)
+	pickup.hide()
+
+
+func snack_acceleration() -> float:
+	return 1.0 + mini(snack_count, 10) * 0.01
+
+
 func apply_boost() -> void:
 	if active:
-		var needed := maxf(0, 16.5 + ball.linear_velocity.z)
-		ball.apply_central_impulse(Vector3.FORWARD * needed)
+		var forward := course.forward_at(-ball.position.z)
+		var needed := maxf(0.0, 16.5 - ball.linear_velocity.dot(forward))
+		ball.apply_central_impulse(forward * needed)
 
 
 func on_finish(body: Node3D) -> void:
@@ -519,6 +544,8 @@ func save_adventure() -> void:
 	save.set_value("adventure", "stage", stage)
 	save.set_value("adventure", "splits", splits)
 	save.set_value("adventure", "upgrades", upgrades)
+	save.set_value("adventure", "snacks", snack_count)
+	save.set_value("adventure", "coins", coin_count)
 	save.set_value("adventure", "pending", upgrade_pending)
 	if save.save(ADVENTURE_SAVE) != OK:
 		push_warning("Could not save adventure progress")
@@ -551,6 +578,8 @@ func read_adventure() -> void:
 	upgrade_pending = pending
 	splits.assign(times)
 	upgrades.assign(perks)
+	snack_count = clampi(int(save.get_value("adventure", "snacks", 0)), 0, 10)
+	coin_count = maxi(0, int(save.get_value("adventure", "coins", 0)))
 
 
 func resume_adventure() -> void:
@@ -667,6 +696,8 @@ func reset_run() -> void:
 	recoveries = 0
 	splits.clear()
 	upgrades = [0, 0, 0]
+	snack_count = 0
+	coin_count = 0
 	upgrade_pending = false
 
 
@@ -741,6 +772,7 @@ func create_hud() -> void:
 	title = label(top, "", 35)
 	subtitle = label(top, "", 17, Color("#4a3e50"))
 	stats = label(top, "", 16, Color("#49384f"))
+	pickup_label = label(top, "", 16, Color("#2f806f"))
 	sector_label = label(top, "", 17, Color("#49384f"))
 	race_label = label(top, "", 26, Color("#49384f"))
 	progress = ProgressBar.new()
@@ -797,6 +829,7 @@ func resize_hud() -> void:
 	subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if portrait else TextServer.AUTOWRAP_OFF
 	hud_top.size.x = 790 if portrait else 0
 	stats.add_theme_font_size_override("font_size", 35 if portrait else 22)
+	pickup_label.add_theme_font_size_override("font_size", 30 if portrait else 20)
 	sector_label.add_theme_font_size_override("font_size", 32 if portrait else 18)
 	race_label.add_theme_font_size_override("font_size", 39 if portrait else 25)
 	result_panel.custom_minimum_size.x = 880 if portrait else 470
