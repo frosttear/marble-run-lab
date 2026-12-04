@@ -7,6 +7,8 @@ var frame := 0
 var brake_frames := 0
 var speed_before_braking := 0.0
 var braking_verified := false
+var initial_cat_rotation: Quaternion
+var model_rolled := false
 
 func _initialize() -> void:
 	call_deferred("setup")
@@ -14,6 +16,12 @@ func _initialize() -> void:
 func setup() -> void:
 	game = load("res://main.tscn").instantiate()
 	root.add_child(game)
+	var cat := game.ball.get_node_or_null("Tabby") as Node3D
+	if not cat or cat.find_children("*", "MeshInstance3D", true, false).is_empty():
+		printerr("FAIL: cat needs a 3D mesh attached to the ball")
+		quit(1)
+		return
+	initial_cat_rotation = cat.global_basis.orthonormalized().get_rotation_quaternion()
 	physics_frame.connect(step)
 
 func step() -> void:
@@ -33,8 +41,8 @@ func step() -> void:
 		Input.action_release("brake")
 		if game.overlay.visible:
 			if game.stage == 2:
-				if not braking_verified or game.peak_speed < 15.0 or game.upgrades[1] != 2:
-					printerr("FAIL: expected working brakes, a boost, and two applied perks")
+				if not model_rolled or not braking_verified or game.peak_speed < 15.0 or game.upgrades[1] != 2:
+					printerr("FAIL: expected a rolling cat mesh, working brakes, a boost, and two applied perks")
 					quit(1)
 					return
 				print("SMOKE PASS: all three finish sensors reached")
@@ -46,6 +54,10 @@ func step() -> void:
 	var velocity: Vector3 = game.ball.linear_velocity
 	var distance := -ball_pos.z
 	Input.action_press("forward")
+	if game.stage == 0 and not model_rolled and distance > 0.1:
+		var cat := game.ball.get_node("Tabby") as Node3D
+		var spin := cat.global_basis.orthonormalized().get_rotation_quaternion()
+		model_rolled = initial_cat_rotation.angle_to(spin) > 1.0
 	if game.stage == 0 and distance > 20.0 and brake_frames < 32:
 		if brake_frames == 0:
 			speed_before_braking = velocity.length()

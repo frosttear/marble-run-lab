@@ -1,5 +1,7 @@
 extends Node3D
 
+const CourseScenery := preload("res://course_scenery.gd")
+const DECK_COLORS = [Color("#bc9478"), Color("#466173"), Color("#826591")]
 const DECK_SHADER := preload("res://art/deck.gdshader")
 const SKY_TOP = [Color("#354e75"), Color("#355761"), Color("#423662")]
 const HORIZON = [Color("#e6a382"), Color("#9bc1bb"), Color("#d4909d")]
@@ -30,7 +32,8 @@ func build(stage: int, run_seed: int) -> void:
 	accent = PALETTES[posmod(run_seed + stage, PALETTES.size())]
 	deck_material = ShaderMaterial.new()
 	deck_material.shader = DECK_SHADER
-	deck_material.set_shader_parameter("deck", Color("#526478").lerp(accent, 0.18))
+	deck_material.set_shader_parameter("deck", DECK_COLORS[stage].lerp(accent, 0.08))
+	deck_material.set_shader_parameter("surface_kind", stage)
 	var mirror := -1.0 if rng.randi_range(0, 1) == 0 else 1.0
 	var phase := rng.randf_range(0, TAU)
 	match stage:
@@ -61,7 +64,9 @@ func build(stage: int, run_seed: int) -> void:
 			track(0, 43, 56, 0.15, 0.15, 6)
 			add_finish(52, 0.15)
 	platform_lights(stage)
-	add_scenery(stage)
+	var scenery := CourseScenery.new()
+	add_child(scenery)
+	scenery.build(stage)
 
 
 func advance(delta: float) -> void:
@@ -139,10 +144,36 @@ func add_finish(distance: float, y: float) -> void:
 	finish = sensor(Vector3(0, y + 2.2, -distance), Vector3(5.8, 4.4, 1.0))
 	strip(distance, y + 0.02, 5.8, 0.9, FINISH)
 	for x: float in [-2.6, 2.6]:
-		var pillar := box(self, Vector3(0.18, 3.4, 0.18), FINISH, false, true)
+		var foot := box(self, Vector3(0.56, 0.32, 0.55), Color("#62506a"), false)
+		foot.position = Vector3(x, y + 0.16, -distance)
+		var pillar := box(self, Vector3(0.29, 3.4, 0.28), FINISH, false, true)
 		pillar.position = Vector3(x, y + 1.7, -distance)
 	var lintel := box(self, Vector3(5.4, 0.16, 0.18), FINISH, false, true)
 	lintel.position = Vector3(0, y + 3.4, -distance)
+	var sign_root := Node3D.new()
+	sign_root.position = Vector3(0, y + 3.41, -distance + 0.17)
+	add_child(sign_root)
+	box(sign_root, Vector3(1.9, 0.82, 0.26), Color("#413044"), false)
+	for i in range(4):
+		paw_dot(sign_root, Vector3((i - 1.5) * 0.17, 0.13 + sin(i * PI / 3) * 0.12, 0.155), Vector3(0.13, 0.17, 0.10))
+	paw_dot(sign_root, Vector3(0, -0.075, 0.155), Vector3(0.37, 0.235, 0.106))
+
+
+func paw_dot(parent: Node3D, at: Vector3, size: Vector3) -> void:
+	var mesh := SphereMesh.new()
+	mesh.radial_segments = 12
+	mesh.rings = 6
+	var pad := MeshInstance3D.new()
+	pad.mesh = mesh
+	pad.position = at
+	pad.scale = size
+	var glow := StandardMaterial3D.new()
+	glow.albedo_color = FINISH
+	glow.emission_enabled = true
+	glow.emission = FINISH
+	glow.emission_energy_multiplier = 0.22
+	pad.material_override = glow
+	parent.add_child(pad)
 
 
 func sensor(at: Vector3, size: Vector3) -> Area3D:
@@ -219,23 +250,3 @@ func stripe_hazard(body: Node3D, size: Vector3) -> void:
 		var slash := box(body, Vector3(0.11, size.y * 0.68, 0.018), Color("#502d47"), false)
 		slash.position = Vector3((i - 1.5) * size.x / 5, 0, size.z / 2)
 		slash.rotation.z = -0.42
-
-
-func add_scenery(stage: int) -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 4100 + stage
-	# Below and outside the runway, these structures make the drop readable.
-	for side: float in [-1.0, 1.0]:
-		for i in range(10):
-			var tall := rng.randf_range(4.0, 15.0)
-			var x := side * rng.randf_range(8.4, 25.0)
-			var z := 3.0 - i * 7.0 + rng.randf_range(-1.2, 1.2)
-			var width := rng.randf_range(1.0, 2.6)
-			var base := Color("#283d52").lerp(HORIZON[stage], 0.16 + 0.022 * i)
-			var column := box(self, Vector3(width, tall, width), base, false)
-			column.position = Vector3(x, -4.2 - tall / 2 + rng.randf_range(-4.5, 1.0), z)
-			var cap := box(self, Vector3(width + 0.44, 0.26, width + 0.44), base.lightened(0.27), false)
-			cap.position = column.position + Vector3.UP * (tall / 2)
-			if i % 3 == 0:
-				var signal_lamp := box(self, Vector3(0.22, 0.62, 0.22), HORIZON[stage].lightened(0.38), false, true)
-				signal_lamp.position = cap.position + Vector3.UP * 0.40

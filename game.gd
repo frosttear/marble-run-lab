@@ -2,7 +2,7 @@ extends Node3D
 
 const Course := preload("res://course.gd")
 const TouchControls := preload("res://touch_controls.gd")
-const CAT := preload("res://art/tabby-ball.png")
+const CatModel := preload("res://cat_model.gd")
 const RADIUS := 0.42
 const UPGRADES = ["Power steering", "Strong brakes", "Higher hop"]
 const PERKS = ["More drive force", "Shorter stopping distance", "Higher jump impulse"]
@@ -13,8 +13,6 @@ var attempts := 0
 var upgrades: Array[int] = [0, 0, 0]
 var course: Course
 var ball: RigidBody3D
-var cat: Sprite3D
-var cat_roll := 0.0
 var touch: TouchControls
 var footer: Label
 var quick_actions: HBoxContainer
@@ -84,7 +82,6 @@ func load_stage() -> void:
 	course.build(stage, run_seed)
 	world.environment.sky = course.make_sky(stage)
 	ball = make_ball()
-	cat_roll = 0.0
 	touch.prepare(true)
 	course.finish.body_entered.connect(on_finish)
 	if course.boost:
@@ -121,14 +118,11 @@ func make_ball() -> RigidBody3D:
 	var collision := CollisionShape3D.new()
 	collision.shape = sphere
 	body.add_child(collision)
-	if is_instance_valid(cat):
-		cat.queue_free()
-	cat = Sprite3D.new()
-	cat.texture = CAT
-	cat.pixel_size = 1.30 / float(CAT.get_width())
-	cat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	cat.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(cat)
+	var cat := CatModel.new()
+	cat.name = "Tabby"
+	cat.rotation.y = -0.30
+	cat.build(RADIUS * 1.05)
+	body.add_child(cat)
 	add_child(body)
 	return body
 
@@ -174,9 +168,7 @@ func _process(delta: float) -> void:
 	update_camera(1.0 - exp(-8.0 * delta))
 	footer.visible = not touch.touch_device
 	quick_actions.visible = touch.touch_device and active
-	cat_roll += ball.angular_velocity.length() * delta
-	var sway := 0.22 * sin(cat_roll) * clampf(ball.linear_velocity.length() / 4.0, 0, 1)
-	cat.global_transform = Transform3D(camera.global_basis.rotated(camera.global_basis.z, sway), ball.position + Vector3.UP * 0.08)
+
 	var speed := ball.linear_velocity.length()
 	stats.text = "%05.1f m/s     %05.1f s     Seed %d     Retries %d" % [speed, stage_time, run_seed, attempts]
 	progress.value = clampf(-ball.position.z / course.goal_distance, 0.0, 1.0)
@@ -191,8 +183,8 @@ func update_camera(weight: float) -> void:
 	var viewport_size := get_viewport().get_visible_rect().size
 	camera.keep_aspect = Camera3D.KEEP_WIDTH if viewport_size.y > viewport_size.x else Camera3D.KEEP_HEIGHT
 	var target := ball.position
-	camera.position = camera.position.lerp(target + Vector3(0, 5.4, 8.0), weight)
-	camera.look_at(target + Vector3(0, -0.9, -5.0))
+	camera.position = camera.position.lerp(target + Vector3(0, 4.3, 6.6), weight)
+	camera.look_at(target + Vector3(0, -0.65, -4.8))
 
 
 func on_boost(body: Node3D) -> void:
