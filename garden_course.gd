@@ -108,7 +108,7 @@ func build_road(start: float, end: float, deck: Material) -> void:
 	shoulders.generate_normals()
 	var trim := MeshInstance3D.new()
 	trim.mesh = shoulders.commit()
-	trim.material_override = material(Color("#dac9ae"))
+	trim.material_override = material(Color("#a9997b"))
 	trim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(trim)
 	var collision := mesh.get_faces()
@@ -155,7 +155,7 @@ func build_props(start: float, rng: RandomNumberGenerator) -> void:
 			put(foliage, origin + Vector3.UP * 2.21, Vector3(1.83, 1.47, 1.76), tint.lerp(Color("#83b18a"), 0.68))
 			put(block, origin + Vector3(side * 2.3, 0.30, -1.4), Vector3(1.3, 1.25, 1.6), tint, rng.randf_range(-0.3, 0.3))
 	# Low garden bed underneath each section, clear of the driving surface.
-	put(marker, Vector3(center(start + 30), -1.5, -start - 30), Vector3(84, 0.28, 60.08), Color("#e8e0ce"))
+	put(marker, Vector3(center(start + 30), -1.5, -start - 30), Vector3(84, 0.28, 60.08), Color("#b2bba4"))
 
 
 func fork() -> void:

@@ -3,7 +3,7 @@ extends Node3D
 const Garden := preload("res://garden_course.gd")
 const RoundedBlock := preload("res://art/rounded_block.gd")
 const CourseScenery := preload("res://course_scenery.gd")
-const DECK_COLORS = [Color("#ede1d1"), Color("#dfebe7"), Color("#eee3ec")]
+const DECK_COLORS = [Color("#c6b197"), Color("#dfebe7"), Color("#eee3ec")]
 const DECK_SHADER := preload("res://art/deck.gdshader")
 const SKY_TOP = [Color("#96becd"), Color("#98c8ce"), Color("#acb6d5")]
 const SKY_SHADER := preload("res://art/course_sky.gdshader")
