@@ -9,6 +9,19 @@ const CHICANES := [Vector2(31, -1), Vector2(57, 1), Vector2(685, -1)]
 const MOVING_GATES := [247.0, 331.0, 407.0]
 const SPRINGS := [Vector2(163.0, 0.0), Vector2(374.0, -2.5), Vector2(752.0, 0.0),
 	Vector2(798.0, 2.15), Vector2(842.0, -2.15)]
+# Distance, lateral offset, and shape index for the late-sector obstacles.
+const LATE_OBSTACLES := [
+	Vector3(462, 5.35, 0), Vector3(485, 1.95, 1), Vector3(505, 5.35, 2), Vector3(532, 1.9, 0),
+	Vector3(567, -2.7, 1), Vector3(581, 2.8, 2), Vector3(596, -2.95, 0), Vector3(614, 2.7, 1),
+	Vector3(644, -2.85, 2), Vector3(646, 3.2, 0), Vector3(660, 2.9, 1), Vector3(674, -3.0, 0),
+	Vector3(709, 2.8, 2), Vector3(725, -3.0, 0), Vector3(737, 2.8, 1), Vector3(762, -3.0, 2),
+	Vector3(775, 2.9, 0), Vector3(807, -2.9, 1), Vector3(819, 2.9, 2), Vector3(830, -2.9, 0),
+	Vector3(855, 2.8, 1), Vector3(871, -2.9, 2), Vector3(883, 2.85, 0), Vector3(899, -2.8, 1),
+]
+const OBSTACLE_COLORS := [
+	Color("#e36951"), Color("#418bb8"), Color("#e6a63b"),
+	Color("#9364b7"), Color("#389c80"), Color("#d36195"),
+]
 const SPRING_DEPTH := 4.5
 const SPRING_WIDTH := 3.4
 const SECTION_COLORS := [Color("#dbc2ab"), Color("#8cb9b7"), Color("#b9c990"), Color("#c4a7ca")]
@@ -112,6 +125,7 @@ func build(deck: Material, seed_value: int) -> void:
 		build_spring(pad)
 	for barrier: Vector2 in CHICANES:
 		chicane(barrier.x, barrier.y)
+	build_late_obstacles()
 	build_pickups()
 	build_boost_pads()
 	build_shortcut_signs()
@@ -334,6 +348,58 @@ func fork() -> void:
 		body.add_child(collision)
 		add_child(body)
 		put(block, body.position, shape.size, Color("#e4ac6f"))
+
+
+func build_late_obstacles() -> void:
+	var cylinder := CylinderMesh.new()
+	cylinder.radial_segments = 20
+	cylinder.height = 1.0
+	# A six-sided column shares its visible outline with the convex collider.
+	var hex_mesh := CylinderMesh.new()
+	hex_mesh.radial_segments = 6
+	hex_mesh.height = 1.0
+	var hex_shape := hex_mesh.create_convex_shape()
+	for i in range(LATE_OBSTACLES.size()):
+		var entry: Vector3 = LATE_OBSTACLES[i]
+		var size := Vector3(1.65, 1.08, 1.65)
+		var mesh: Mesh = cylinder
+		var collision: Shape3D
+		var yaw := 0.0
+		match int(entry.z):
+			0:
+				var drum := CylinderShape3D.new()
+				drum.radius = size.x * 0.5
+				drum.height = size.y
+				collision = drum
+			1:
+				mesh = hex_mesh
+				size = Vector3(1.65, 1.42, 1.65)
+				var prism := ConvexPolygonShape3D.new()
+				var points := PackedVector3Array()
+				for point in hex_shape.points:
+					points.append(point * size)
+				prism.points = points
+				collision = prism
+				yaw = PI / 6.0
+			2:
+				mesh = block
+				size = Vector3(2.32, 0.76, 1.04)
+				var beam := BoxShape3D.new()
+				beam.size = size
+				collision = beam
+				yaw = 0.42 * signf(entry.y)
+		var at := Vector3(center(entry.x) + entry.y, height(entry.x) + size.y * 0.5 - 0.09, -entry.x)
+		var body := StaticBody3D.new()
+		body.position = at
+		body.rotation.y = yaw
+		var hit := CollisionShape3D.new()
+		hit.shape = collision
+		body.add_child(hit)
+		add_child(body)
+		var tint: Color = OBSTACLE_COLORS[i % OBSTACLE_COLORS.size()]
+		put(mesh, at, size, tint, yaw)
+		put(mesh, at + Vector3.UP * (size.y * 0.5 + 0.02),
+			Vector3(size.x * 0.67, 0.08, size.z * 0.67), tint.lightened(0.42), yaw)
 
 
 func build_gate(distance: float, index: int) -> void:
