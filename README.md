@@ -38,3 +38,18 @@ godot --headless --path . --fixed-fps 120 --script tests/run_courses.gd -- --see
 ```
 
 测试脚本通过正常驱动、制动和跳跃输入过终点，验证制动减速、升级结转和末关加速。通过某个种子说明脚本在该种子找到了可走的路线。画面、操控手感和其它种子需要单独评估。
+
+## Web 版
+
+[打开 GitHub Pages 试玩](https://frosttear.github.io/marble-run-lab/)
+
+请使用支持 WebGL 2 的桌面浏览器。点击游戏画面后即可使用键盘。推送到 `main` 会触发 GitHub Actions，使用 Godot 4.6.1 单线程 Web 模板重新导出并部署。
+
+本地验证 Web 导出时，安装同版本的导出模板，然后执行：
+
+```sh
+mkdir -p build/web
+godot --headless --path . --editor --import --quit
+godot --headless --path . --export-release Web build/web/index.html
+python3 -m http.server 8000 --directory build/web
+```
