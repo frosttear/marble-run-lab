@@ -13,7 +13,11 @@ if [[ -z ${GODOT_BIN:-} ]]; then
   curl -fL --retry 3 "$release/$editor.zip" -o "$scratch/editor.zip"
   unzip -q "$scratch/editor.zip" -d "$scratch"
   GODOT_BIN="$scratch/$editor"
-  chmod +x "$GODOT_BIN"
+  # unzip preserves the executable mode stored in the official release ZIP.
+  if [[ ! -x "$GODOT_BIN" ]]; then
+    echo "The extracted Godot editor is not executable in this build environment." >&2
+    exit 126
+  fi
 fi
 
 if [[ ! -s "$templates/web_nothreads_release.zip" ]]; then
