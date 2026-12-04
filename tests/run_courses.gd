@@ -80,7 +80,12 @@ func step() -> void:
 					printerr("FAIL: expected a rolling cat mesh, working brakes, a boost, and two applied perks")
 					quit(1)
 					return
-				print("SMOKE PASS: all three finish sensors reached")
+				var ending := game.choices.get_child(0) as Label
+				if not ending or ending.text != "羊羊回家了":
+					printerr("FAIL: missing campaign homecoming")
+					quit(1)
+					return
+				print("SMOKE PASS: all three finish sensors reached and ending shown")
 				quit()
 			else:
 				game.pick_upgrade.call_deferred(1)

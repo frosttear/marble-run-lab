@@ -399,13 +399,21 @@ func finish_stage() -> void:
 	elif solo_trial:
 		finish_trial()
 	elif stage == 2:
-		show_panel("总用时  " + time_text(completed_time()), "分段用时    %s   /   %s   /   %s" % [time_text(splits[0]), time_text(splits[1]), time_text(splits[2])])
-		add_choice("新开一局  ·  N", new_run.bind(true))
-		add_choice("再跑一次  ·  R", new_run.bind(false))
+		show_homecoming()
 	else:
 		show_panel("本关用时  " + time_text(stage_time), "选一个强化，继续下一关。")
 		for index in UPGRADES.size():
 			add_choice("%d   %s  /  %s" % [index + 1, UPGRADES[index], PERKS[index]], pick_upgrade.bind(index))
+
+
+func show_homecoming() -> void:
+	show_panel("羊羊回家了", "推开家门，窗边还留着一小块阳光。\n羊羊把铃铛放在窗台，蜷进熟悉的软垫。\n往后的日子，晒晒太阳，等饭，听雨。")
+	var viewport_size := get_viewport().get_visible_rect().size
+	var detail_size := 32 if viewport_size.y > viewport_size.x else 22
+	label(choices, "总用时  " + time_text(completed_time()), detail_size)
+	label(choices, "分段用时  %s / %s / %s" % [time_text(splits[0]), time_text(splits[1]), time_text(splits[2])], detail_size)
+	add_choice("新开一局  ·  N", new_run.bind(true))
+	add_choice("再跑一次  ·  R", new_run.bind(false))
 
 
 func pick_upgrade(index: int) -> void:
