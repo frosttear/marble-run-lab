@@ -132,67 +132,41 @@ func advance(delta: float) -> void:
 
 
 func build_pickups(stage: int) -> void:
-	var coin_positions: Array[Vector3] = []
 	var snack_positions: Array[Vector3] = []
 	if stage == 1:
-		for z in [4.0, 6.0, 15.0, 18.0, 26.0, 29.0, 37.0, 40.0, 42.0]:
-			coin_positions.append(Vector3(0, 1.0, -z))
 		for z in [2.0, 5.0, 9.0, 13.0, 17.0, 22.0, 27.0, 32.0, 36.0, 41.0]:
 			snack_positions.append(Vector3(0, 1.1, -z))
 	else:
-		for z in [4.0, 6.0, 11.0, 13.0, 20.0, 22.0, 31.0, 33.0, 40.0, 42.0, 48.0, 50.0]:
-			coin_positions.append(Vector3(0, 1.0, -z))
 		for z in [5.0, 9.0, 14.0, 18.0, 23.0, 27.0, 32.0, 37.0, 44.0, 49.0]:
 			snack_positions.append(Vector3(0, 1.1, -z))
-	for position in coin_positions:
-		add_pickup(position, false)
 	for position in snack_positions:
-		add_pickup(position, true)
+		add_pickup(position)
 
 
-func add_pickup(at: Vector3, is_snack: bool) -> void:
+func add_pickup(at: Vector3) -> void:
 	var area := Area3D.new()
 	area.position = at
 	area.collision_layer = 0
 	area.collision_mask = 2
-	area.set_meta("pickup_kind", "snack" if is_snack else "coin")
+	area.set_meta("pickup_kind", "snack")
 	add_child(area)
 	var hit := CollisionShape3D.new()
 	var sphere := SphereShape3D.new()
-	sphere.radius = 0.62 if is_snack else 0.48
+	sphere.radius = 0.62
 	hit.shape = sphere
 	area.add_child(hit)
 	var visual := Node3D.new()
 	area.add_child(visual)
-	if is_snack:
-		var bite := SphereMesh.new()
-		bite.radius = 0.27
-		bite.height = 0.54
-		var mesh := MeshInstance3D.new()
-		mesh.mesh = bite
-		mesh.material_override = make_material(Color("#f2c879"), true)
-		visual.add_child(mesh)
-		var fish_tail := box(visual, Vector3(0.18, 0.25, 0.12), Color("#ed9f69"), false, true)
-		fish_tail.position.x = -0.27
-		fish_tail.rotation.z = 0.65
-	else:
-		var coin := CylinderMesh.new()
-		coin.top_radius = 0.34
-		coin.bottom_radius = 0.34
-		coin.height = 0.09
-		coin.radial_segments = 20
-		var mesh := MeshInstance3D.new()
-		mesh.mesh = coin
-		mesh.material_override = make_material(Color("#ffd85e"), true)
-		visual.add_child(mesh)
-		var center := SphereMesh.new()
-		center.radius = 0.15
-		center.height = 0.30
-		var mark := MeshInstance3D.new()
-		mark.mesh = center
-		mark.material_override = make_material(Color("#fff3af"), true)
-		mark.position.z = -0.055
-		visual.add_child(mark)
+	var bite := SphereMesh.new()
+	bite.radius = 0.27
+	bite.height = 0.54
+	var mesh := MeshInstance3D.new()
+	mesh.mesh = bite
+	mesh.material_override = make_material(Color("#f2c879"), true)
+	visual.add_child(mesh)
+	var fish_tail := box(visual, Vector3(0.18, 0.25, 0.12), Color("#ed9f69"), false, true)
+	fish_tail.position.x = -0.27
+	fish_tail.rotation.z = 0.65
 	collectibles.append(area)
 	collectible_visuals.append(visual)
 

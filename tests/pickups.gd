@@ -13,8 +13,7 @@ func check_pickups() -> void:
 	game = load("res://main.tscn").instantiate()
 	root.add_child(game)
 	var garden_snacks := count_kind(game.course.collectibles, "snack")
-	var garden_coins := count_kind(game.course.collectibles, "coin")
-	if garden_snacks != 10 or garden_coins < 20 or game.course.boosts.size() != 5:
+	if garden_snacks != 10 or game.course.collectibles.size() != 10 or game.course.boosts.size() != 5:
 		fail("garden pickup or boost count")
 		return
 	game.active = true
@@ -32,22 +31,15 @@ func check_pickups() -> void:
 	if game.snack_count != 10:
 		fail("snack bonus should cap at ten")
 		return
-	for pickup in game.course.collectibles:
-		if pickup.get_meta("pickup_kind") == "coin":
-			game.on_pickup(game.ball, pickup)
-			break
-	if game.coin_count != 1:
-		fail("coin pickup counter")
-		return
 	for stage in [1, 2]:
 		var course := Course.new()
 		root.add_child(course)
 		course.build(stage, 2718)
-		if count_kind(course.collectibles, "snack") != 10 or count_kind(course.collectibles, "coin") < 9 or course.boosts.is_empty():
+		if count_kind(course.collectibles, "snack") != 10 or course.collectibles.size() != 10 or course.boosts.is_empty():
 			fail("pickup or boost count in stage " + str(stage + 1))
 			return
 		course.queue_free()
-	print("PICKUP PASS: three courses, coin counting, snack cap, and ten-percent bonus")
+	print("PICKUP PASS: three courses, snack cap, and ten-percent bonus")
 	quit()
 
 

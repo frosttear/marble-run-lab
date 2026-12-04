@@ -112,67 +112,50 @@ func build(deck: Material, seed_value: int) -> void:
 		build_spring(pad)
 	for barrier: Vector2 in CHICANES:
 		chicane(barrier.x, barrier.y)
-	build_pickups(rng)
+	build_pickups()
 	build_boost_pads()
 	build_shortcut_signs()
 	build_boost_lane()
 	flush_props()
 
 
-func build_pickups(rng: RandomNumberGenerator) -> void:
-	for z in range(18, 890, 27):
-		var offset := 0.0
-		if z >= FORK_START and z <= FORK_END:
-			offset = -3.35
-		var x := center(float(z)) + offset + rng.randf_range(-0.12, 0.12)
-		add_pickup(Vector3(x, height(float(z)) + 1.02, -float(z)), false)
+func build_pickups() -> void:
 	for i in range(10):
 		var z := 30.0 + i * 88.0
 		var side := -1.55 if i % 2 == 0 else 1.55
-		add_pickup(Vector3(center(z) + side, height(z) + 1.12, -z), true)
+		add_pickup(Vector3(center(z) + side, height(z) + 1.12, -z))
 
 
-func add_pickup(at: Vector3, is_snack: bool) -> void:
+func add_pickup(at: Vector3) -> void:
 	var area := Area3D.new()
 	area.position = at
 	area.collision_layer = 0
 	area.collision_mask = 2
-	area.set_meta("pickup_kind", "snack" if is_snack else "coin")
+	area.set_meta("pickup_kind", "snack")
 	add_child(area)
 	var hit := CollisionShape3D.new()
 	var sphere := SphereShape3D.new()
-	sphere.radius = 0.62 if is_snack else 0.48
+	sphere.radius = 0.62
 	hit.shape = sphere
 	area.add_child(hit)
 	var visual := Node3D.new()
 	area.add_child(visual)
-	if is_snack:
-		var fish := SphereMesh.new()
-		fish.radius = 0.28
-		fish.height = 0.56
-		var body := MeshInstance3D.new()
-		body.mesh = fish
-		body.material_override = pickup_material(Color("#f2c879"))
-		visual.add_child(body)
-		var tail := SphereMesh.new()
-		tail.radius = 0.14
-		tail.height = 0.28
-		var fin := MeshInstance3D.new()
-		fin.mesh = tail
-		fin.position.x = -0.28
-		fin.scale = Vector3(0.8, 1.2, 0.5)
-		fin.material_override = pickup_material(Color("#ed9f69"))
-		visual.add_child(fin)
-	else:
-		var coin := CylinderMesh.new()
-		coin.top_radius = 0.34
-		coin.bottom_radius = 0.34
-		coin.height = 0.09
-		coin.radial_segments = 20
-		var mesh := MeshInstance3D.new()
-		mesh.mesh = coin
-		mesh.material_override = pickup_material(Color("#ffd85e"))
-		visual.add_child(mesh)
+	var fish := SphereMesh.new()
+	fish.radius = 0.28
+	fish.height = 0.56
+	var body := MeshInstance3D.new()
+	body.mesh = fish
+	body.material_override = pickup_material(Color("#f2c879"))
+	visual.add_child(body)
+	var tail := SphereMesh.new()
+	tail.radius = 0.14
+	tail.height = 0.28
+	var fin := MeshInstance3D.new()
+	fin.mesh = tail
+	fin.position.x = -0.28
+	fin.scale = Vector3(0.8, 1.2, 0.5)
+	fin.material_override = pickup_material(Color("#ed9f69"))
+	visual.add_child(fin)
 	collectibles.append(area)
 	collectible_visuals.append(visual)
 

@@ -72,9 +72,9 @@ var lab: Label
 var title: Label
 var subtitle: Label
 var stats: Label
-var pickup_label: Label
+var speed_value: Label
+var snack_value: Label
 var snack_count := 0
-var coin_count := 0
 var progress: ProgressBar
 var overlay: CenterContainer
 var choices: VBoxContainer
@@ -351,8 +351,9 @@ func _process(delta: float) -> void:
 
 	var elapsed := completed_time() if not active else completed_time() + stage_time
 	stats.text = "本关 %s     总计 %s" % [time_text(stage_time), time_text(elapsed)]
-	pickup_label.text = "速度 %d 公里/时    金币 %d    零食 %d/10（加速 +%d%%）" % [
-		roundi(ball.linear_velocity.length() * 3.6), coin_count, mini(snack_count, 10), mini(snack_count, 10)]
+	var velocity := ball.linear_velocity
+	speed_value.text = str(roundi(Vector2(velocity.x, velocity.z).length() * 3.6))
+	snack_value.text = "%d/10  +%d%%" % [snack_count, snack_count]
 	if not opponents.is_empty():
 		stats.text = "用时 %s" % time_text(stage_time)
 		var difficulty := "目标第一" if is_adventure() else ("轻松" if race_difficulty == 0 else "挑战")
@@ -403,10 +404,7 @@ func on_pickup(body: Node3D, pickup: Area3D) -> void:
 	if not active or body != ball or not is_instance_valid(pickup) or pickup.get_meta("collected", false):
 		return
 	pickup.set_meta("collected", true)
-	if pickup.get_meta("pickup_kind", "coin") == "snack":
-		snack_count = mini(snack_count + 1, 10)
-	else:
-		coin_count += 1
+	snack_count = mini(snack_count + 1, 10)
 	pickup.set_deferred("monitoring", false)
 	pickup.hide()
 
@@ -545,7 +543,6 @@ func save_adventure() -> void:
 	save.set_value("adventure", "splits", splits)
 	save.set_value("adventure", "upgrades", upgrades)
 	save.set_value("adventure", "snacks", snack_count)
-	save.set_value("adventure", "coins", coin_count)
 	save.set_value("adventure", "pending", upgrade_pending)
 	if save.save(ADVENTURE_SAVE) != OK:
 		push_warning("Could not save adventure progress")
@@ -579,7 +576,6 @@ func read_adventure() -> void:
 	splits.assign(times)
 	upgrades.assign(perks)
 	snack_count = clampi(int(save.get_value("adventure", "snacks", 0)), 0, 10)
-	coin_count = maxi(0, int(save.get_value("adventure", "coins", 0)))
 
 
 func resume_adventure() -> void:
@@ -697,7 +693,6 @@ func reset_run() -> void:
 	splits.clear()
 	upgrades = [0, 0, 0]
 	snack_count = 0
-	coin_count = 0
 	upgrade_pending = false
 
 
@@ -772,7 +767,6 @@ func create_hud() -> void:
 	title = label(top, "", 35)
 	subtitle = label(top, "", 17, Color("#4a3e50"))
 	stats = label(top, "", 16, Color("#49384f"))
-	pickup_label = label(top, "", 16, Color("#2f806f"))
 	sector_label = label(top, "", 17, Color("#49384f"))
 	race_label = label(top, "", 26, Color("#49384f"))
 	progress = ProgressBar.new()
@@ -782,6 +776,11 @@ func create_hud() -> void:
 	progress.add_theme_stylebox_override("background", panel_style(Color("#34445c"), 2, 0))
 	progress.add_theme_stylebox_override("fill", panel_style(Color("#83e7d8"), 2, 0))
 	top.add_child(progress)
+	var telemetry := HBoxContainer.new()
+	telemetry.add_theme_constant_override("separation", 12)
+	top.add_child(telemetry)
+	speed_value = telemetry_card(telemetry, "速度 · 公里/时", Color("#19364b"), Color("#ffffff"))
+	snack_value = telemetry_card(telemetry, "零食 · 加速", Color("#234638"), Color("#c3f5b7"))
 	lab = label(top, "", 15, Color("#a9edff"))
 	lab.hide()
 	footer = label(hud, "方向键 / WASD 移动    Shift 刹车    空格 跳跃    T 单图计时    C 动物竞速    N 新开一局", 17)
@@ -820,6 +819,23 @@ func create_hud() -> void:
 	resize_hud()
 
 
+func telemetry_card(parent: HBoxContainer, caption: String, background: Color, ink: Color) -> Label:
+	var card := PanelContainer.new()
+	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_theme_stylebox_override("panel", panel_style(background, 18, 12))
+	parent.add_child(card)
+	var stack := VBoxContainer.new()
+	stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stack.add_theme_constant_override("separation", 0)
+	card.add_child(stack)
+	var heading := label(stack, caption, 22, Color("#dce9ef"))
+	heading.add_theme_constant_override("outline_size", 0)
+	var value := label(stack, "0", 42, ink)
+	value.add_theme_constant_override("outline_size", 0)
+	value.custom_minimum_size.x = 110
+	return value
+
+
 func resize_hud() -> void:
 	var dimensions := get_viewport().get_visible_rect().size
 	var portrait := dimensions.y > dimensions.x
@@ -829,7 +845,8 @@ func resize_hud() -> void:
 	subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if portrait else TextServer.AUTOWRAP_OFF
 	hud_top.size.x = 790 if portrait else 0
 	stats.add_theme_font_size_override("font_size", 35 if portrait else 22)
-	pickup_label.add_theme_font_size_override("font_size", 30 if portrait else 20)
+	speed_value.add_theme_font_size_override("font_size", 70 if portrait else 46)
+	snack_value.add_theme_font_size_override("font_size", 40 if portrait else 26)
 	sector_label.add_theme_font_size_override("font_size", 32 if portrait else 18)
 	race_label.add_theme_font_size_override("font_size", 39 if portrait else 25)
 	result_panel.custom_minimum_size.x = 880 if portrait else 470
