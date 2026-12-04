@@ -4,11 +4,17 @@ const Course := preload("res://course.gd")
 const TouchControls := preload("res://touch_controls.gd")
 const CatModel := preload("res://cat_model.gd")
 const UI_FONT := preload("res://art/PlaygroundSansSC.otf")
+const GARDEN_RECORD := "user://garden_time_trial.cfg"
+const GARDEN_TRIAL_SEED := 2718
 const RADIUS := 0.42
 const UPGRADES = ["灵活转向", "强力刹车", "轻盈起跳"]
 const PERKS = ["提高推力", "缩短制动距离", "跳得更高"]
 
 var stage := 0
+var solo_trial := false
+var best_trial := 0.0
+var sector_times: Array[float] = []
+var sector_label: Label
 var run_seed := 2718
 var recoveries := 0
 var upgrades: Array[int] = [0, 0, 0]
@@ -63,6 +69,9 @@ func _ready() -> void:
 	camera.current = true
 	add_child(camera)
 	create_hud()
+	var record := ConfigFile.new()
+	if record.load(GARDEN_RECORD) == OK:
+		best_trial = maxf(0.0, float(record.get_value("garden", "best", 0.0)))
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--seed=") and arg.trim_prefix("--seed=").is_valid_int():
 			run_seed = arg.trim_prefix("--seed=").to_int()
@@ -87,7 +96,8 @@ func load_stage() -> void:
 		ball.queue_free()
 	course = Course.new()
 	add_child(course)
-	course.build(stage, run_seed)
+	course.build(stage, GARDEN_TRIAL_SEED if solo_trial else run_seed)
+	sector_times.clear()
 	world.environment.sky = course.make_sky(stage)
 	world.environment.fog_light_color = Course.HORIZON[stage]
 	ball = make_ball()
@@ -104,10 +114,11 @@ func load_stage() -> void:
 	previous_velocity = Vector3.ZERO
 	update_camera(1.0)
 	overlay.hide()
-	title.text = "第 %d 关 / 共 3 关    %s" % [stage + 1, Course.TITLES[stage]]
+	title.text = "积木花园 · 单图计时" if solo_trial else "第 %d 关 / 共 3 关    %s" % [stage + 1, Course.TITLES[stage]]
+	sector_label.visible = course.garden != null
 	title.add_theme_color_override("font_color", course.accent.darkened(0.48))
 	subtitle.text = Course.HINTS[stage]
-	print("GLASSLINE start stage=%d seed=%d" % [stage + 1, run_seed])
+	print("GLASSLINE start stage=%d seed=%d trial=%s" % [stage + 1, GARDEN_TRIAL_SEED if solo_trial else run_seed, solo_trial])
 
 
 func make_ball() -> RigidBody3D:
@@ -147,12 +158,16 @@ func _physics_process(delta: float) -> void:
 	previous_velocity = velocity
 	var direction := Input.get_vector("left", "right", "forward", "back")
 	direction = (direction + touch.movement).limit_length()
-	var drive := Vector3(direction.x, 0, direction.y)
+	var distance := -ball.position.z
+	var forward := course.forward_at(distance)
+	var drive := forward.cross(Vector3.UP) * direction.x - forward * direction.y
 	var wants_hop := touch.take_hop() or Input.is_action_just_pressed("hop")
 	clock_running = clock_running or not direction.is_zero_approx() or wants_hop
 	if clock_running:
 		stage_time += delta
-	if ball.position.y < -7.0 or absf(ball.position.x) > Course.WIDTH / 2.0 + 1.0:
+	var lateral := absf(ball.position.x - course.center_at(distance))
+	var width := course.width_at(distance)
+	if ball.position.y < -7.0 or lateral > width + 1.25:
 		recoveries += 1
 		ball.linear_velocity = Vector3.ZERO
 		ball.angular_velocity = Vector3.ZERO
@@ -160,12 +175,18 @@ func _physics_process(delta: float) -> void:
 		return
 	var planar := Vector3(velocity.x, 0, velocity.z)
 	var grounded := on_ground()
-	if grounded and absf(ball.position.x) < Course.WIDTH / 2.0 - RADIUS:
+	if grounded and lateral < width - RADIUS:
 		safe_position = ball.position + Vector3.UP * 0.065
+	var cap := course.speed_limit(ball.position)
+	if grounded and cap < 8.0 and planar.length() > cap:
+		ball.apply_central_force(-planar.normalized() * (planar.length() - cap) * 6.0)
+	if course.garden and sector_times.size() < Course.Garden.SPLITS.size():
+		if distance >= Course.Garden.SPLITS[sector_times.size()]:
+			sector_times.append(stage_time)
 	if Input.is_action_pressed("brake") or touch.braking:
 		var brake_strength := 4.0 + upgrades[1] * 1.7
 		ball.apply_central_force((-planar * brake_strength).limit_length(44.0))
-	elif drive.length_squared() > 0 and planar.dot(drive.normalized()) < 11.0:
+	elif drive.length_squared() > 0 and planar.dot(drive.normalized()) < cap:
 		var power := 19.0 + upgrades[0] * 3.0
 		ball.apply_central_force(drive * power * (1.0 if grounded else 0.38))
 	if grounded and wants_hop:
@@ -184,10 +205,20 @@ func _process(delta: float) -> void:
 		return
 	update_camera(1.0 - exp(-8.0 * delta))
 	footer.visible = not touch.touch_device
-	quick_actions.visible = touch.touch_device and active
+	quick_actions.visible = active
 
 	var elapsed := completed_time() if not active else completed_time() + stage_time
 	stats.text = "本关 %s     总计 %s" % [time_text(stage_time), time_text(elapsed)]
+	if solo_trial:
+		stats.text = "用时 %s     最佳 %s" % [time_text(stage_time), time_text(best_trial) if best_trial > 0 else "—"]
+	if course.garden:
+		var distance := -ball.position.z
+		subtitle.text = "左侧加速道 · 右侧常规道" if distance > 410.0 and distance < 557.0 else Course.HINTS[stage]
+		var split_index := mini(sector_times.size() + 1, 4)
+		sector_label.text = "分段 %d / 4" % split_index
+		if not sector_times.is_empty():
+			var previous := sector_times[-2] if sector_times.size() > 1 else 0.0
+			sector_label.text += "    上段 %s" % time_text(sector_times[-1] - previous)
 	progress.value = clampf(-ball.position.z / course.goal_distance, 0.0, 1.0)
 	if lab_visible:
 		var backend := str(ProjectSettings.get_setting("physics/3d/physics_engine"))
@@ -200,8 +231,9 @@ func update_camera(weight: float) -> void:
 	var viewport_size := get_viewport().get_visible_rect().size
 	camera.keep_aspect = Camera3D.KEEP_WIDTH if viewport_size.y > viewport_size.x else Camera3D.KEEP_HEIGHT
 	var target := ball.position
-	camera.position = camera.position.lerp(target + Vector3(0, 4.3, 6.6), weight)
-	camera.look_at(target + Vector3(0, -0.65, -4.8))
+	var heading := course.forward_at(-target.z)
+	camera.position = camera.position.lerp(target - heading * 7.3 + Vector3.UP * 5.0, weight)
+	camera.look_at(target + heading * 5.5 - Vector3.UP * 0.65)
 
 
 func on_boost(body: Node3D) -> void:
@@ -226,7 +258,9 @@ func finish_stage() -> void:
 	touch.prepare(false)
 	ball.freeze = true
 	print("GLASSLINE clear stage=%d seed=%d time=%.2f total=%.2f" % [stage + 1, run_seed, stage_time, completed_time()])
-	if stage == 2:
+	if solo_trial:
+		finish_trial()
+	elif stage == 2:
 		show_panel("总用时  " + time_text(completed_time()), "分段用时    %s   /   %s   /   %s" % [time_text(splits[0]), time_text(splits[1]), time_text(splits[2])])
 		add_choice("新开一局  ·  N", new_run.bind(true))
 		add_choice("再跑一次  ·  R", new_run.bind(false))
@@ -237,11 +271,41 @@ func finish_stage() -> void:
 
 
 func pick_upgrade(index: int) -> void:
-	if active or stage >= 2:
+	if active or solo_trial or stage >= 2:
 		return
 	upgrades[index] += 1
 	stage += 1
 	load_stage()
+
+
+func finish_trial() -> void:
+	if best_trial == 0.0 or stage_time < best_trial:
+		best_trial = stage_time
+		var record := ConfigFile.new()
+		record.set_value("garden", "best", best_trial)
+		if record.save(GARDEN_RECORD) != OK:
+			push_warning("Could not save garden time trial record")
+	var boundaries := sector_times.duplicate()
+	boundaries.append(stage_time)
+	var segments := PackedStringArray()
+	for i in range(boundaries.size()):
+		segments.append(time_text(boundaries[i] - (boundaries[i - 1] if i > 0 else 0.0)))
+	show_panel("用时 " + time_text(stage_time), "分段  " + " / ".join(segments))
+	add_choice("再跑一次  ·  R", start_trial)
+	add_choice("返回闯关  ·  N", new_run.bind(false))
+
+
+func start_trial() -> void:
+	reset_run()
+	solo_trial = true
+	load_stage()
+
+
+func reset_run() -> void:
+	stage = 0
+	recoveries = 0
+	splits.clear()
+	upgrades = [0, 0, 0]
 
 
 func completed_time() -> float:
@@ -259,10 +323,8 @@ func time_text(seconds: float) -> String:
 func new_run(new_seed: bool) -> void:
 	if new_seed:
 		run_seed = int(randi_range(1000, 999999))
-	stage = 0
-	recoveries = 0
-	splits.clear()
-	upgrades = [0, 0, 0]
+	solo_trial = false
+	reset_run()
 	load_stage()
 
 
@@ -274,8 +336,12 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			lab_visible = not lab_visible
 			lab.visible = lab_visible
 		KEY_R:
-			if stage == 2 and overlay.visible:
+			if overlay.visible and solo_trial:
+				start_trial()
+			elif stage == 2 and overlay.visible:
 				new_run(false)
+		KEY_T:
+			start_trial()
 		KEY_N:
 			new_run(true)
 		KEY_1, KEY_2, KEY_3:
@@ -302,6 +368,7 @@ func create_hud() -> void:
 	title = label(top, "", 35)
 	subtitle = label(top, "", 17, Color("#4a3e50"))
 	stats = label(top, "", 16, Color("#49384f"))
+	sector_label = label(top, "", 17, Color("#49384f"))
 	progress = ProgressBar.new()
 	progress.custom_minimum_size = Vector2(0, 5)
 	progress.max_value = 1.0
@@ -311,7 +378,7 @@ func create_hud() -> void:
 	top.add_child(progress)
 	lab = label(top, "", 15, Color("#a9edff"))
 	lab.hide()
-	footer = label(hud, "方向键 / WASD 移动    Shift 刹车    空格 跳跃    N 新开一局", 17)
+	footer = label(hud, "方向键 / WASD 移动    Shift 刹车    空格 跳跃    T 单图计时    N 新开一局", 17)
 	footer.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	footer.position += Vector2(34, -31)
 	touch = TouchControls.new()
@@ -319,14 +386,15 @@ func create_hud() -> void:
 	quick_actions = HBoxContainer.new()
 	quick_actions.add_theme_constant_override("separation", 14)
 	hud.add_child(quick_actions)
-	for label_text in ["新开一局"]:
+	for label_text in ["单图计时"]:
 		var quick := Button.new()
+		quick.focus_mode = Control.FOCUS_NONE
 		quick.text = label_text
 		quick.custom_minimum_size = Vector2(132, 85)
 		quick.add_theme_font_size_override("font_size", 26)
 		quick.add_theme_stylebox_override("normal", panel_style(Color("#172733cf"), 14, 10))
 		quick_actions.add_child(quick)
-	quick_actions.get_child(0).pressed.connect(new_run.bind(true))
+	quick_actions.get_child(0).pressed.connect(start_trial)
 	quick_actions.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	quick_actions.offset_top = 26
 	quick_actions.hide()
@@ -354,6 +422,7 @@ func resize_hud() -> void:
 	subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if portrait else TextServer.AUTOWRAP_OFF
 	hud_top.size.x = 760 if portrait else 0
 	stats.add_theme_font_size_override("font_size", 35 if portrait else 22)
+	sector_label.add_theme_font_size_override("font_size", 32 if portrait else 18)
 	result_panel.custom_minimum_size.x = 880 if portrait else 470
 	quick_actions.offset_left = -209 if portrait else -166
 	quick_actions.offset_right = -26

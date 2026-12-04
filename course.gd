@@ -1,5 +1,6 @@
 extends Node3D
 
+const Garden := preload("res://garden_course.gd")
 const RoundedBlock := preload("res://art/rounded_block.gd")
 const CourseScenery := preload("res://course_scenery.gd")
 const DECK_COLORS = [Color("#ede1d1"), Color("#dfebe7"), Color("#eee3ec")]
@@ -10,7 +11,7 @@ const HORIZON = [Color("#f5ece2"), Color("#e7f1e9"), Color("#f2e7ee")]
 const KEY_COLORS = [Color("#ffdbc2"), Color("#e1fbef"), Color("#ffc8dc")]
 const TITLES = ["积木花园", "弹弹工坊", "彩虹坡道"]
 const HINTS = [
-	"绕过积木，顺着坡道向前滚。",
+	"沿着弯道前进，留意分岔和分段拱门。",
 	"看准时机，从移动挡板之间穿过去。",
 	"沿绿色加速带冲上坡道。",
 ]
@@ -21,6 +22,7 @@ const WIDTH := 8.0
 const BOOST = Color("#bdff73")
 const FINISH = Color("#fff3a2")
 
+var garden: Garden
 var accent: Color
 var finish: Area3D
 var boost: Area3D
@@ -43,15 +45,10 @@ func build(stage: int, run_seed: int) -> void:
 	var phase := rng.randf_range(0, TAU)
 	match stage:
 		0:
-			track(0, -3, 9, 0, 0, WIDTH)
-			peg_rows(6.0, 2, 0, rng)
-			track(0, 9, 20, 0, -2.8, WIDTH)
-			track(0, 20, 25, -2.8, -2.8, WIDTH)
-			track(0, 25, 37, -2.8, -2.8, WIDTH)
-			track(0, 37, 51, -2.8, -2.8, WIDTH)
-			peg_rows(31.0, 2, -2.8, rng)
-			barrier(mirror * 2.05, 42, -2.8, Vector3(2.1, 0.85, 0.65))
-			add_finish(47, -2.8)
+			garden = Garden.new()
+			add_child(garden)
+			garden.build(deck_material, run_seed)
+			add_finish(Garden.LENGTH, Garden.height(Garden.LENGTH), Garden.center(Garden.LENGTH), Garden.WIDTH * 2)
 		1:
 			track(0, -3, 23, 0, 0, 8)
 			sweeper(10, phase, rng.randf_range(1.05, 1.45))
@@ -73,11 +70,36 @@ func build(stage: int, run_seed: int) -> void:
 			peg_rows(36.0, 2, 0, rng)
 			track(0, 43, 56, 0, 0, WIDTH)
 			add_finish(52, 0)
-	backstop()
 	platform_lights(stage)
-	var scenery := CourseScenery.new()
-	add_child(scenery)
-	scenery.build(stage, run_seed)
+	if not garden:
+		backstop()
+		var scenery := CourseScenery.new()
+		add_child(scenery)
+		scenery.build(stage, run_seed)
+
+
+func forward_at(z: float) -> Vector3:
+	return Garden.heading(z) if garden else Vector3.FORWARD
+
+
+func center_at(z: float) -> float:
+	return Garden.center(z) if garden else 0.0
+
+
+func width_at(z: float) -> float:
+	return Garden.half_width(z) if garden else WIDTH / 2.0
+
+
+func speed_limit(position: Vector3) -> float:
+	if not garden:
+		return 11.0
+	var distance := -position.z
+	var lateral := position.x - center_at(distance)
+	if absf(lateral) > width_at(distance) - 1.08:
+		return 7.8
+	if distance > Garden.FORK_START and distance < Garden.FORK_END and lateral < -1.65:
+		return 13.3
+	return 11.0
 
 
 func advance(delta: float) -> void:
@@ -156,19 +178,19 @@ func configure_motion(body: AnimatableBody3D, amplitude: float, frequency: float
 	movers.append(body)
 
 
-func add_finish(distance: float, y: float) -> void:
+func add_finish(distance: float, y: float, x_center := 0.0, width := WIDTH) -> void:
 	goal_distance = distance
-	finish = sensor(Vector3(0, y + 2.2, -distance), Vector3(WIDTH + 0.2, 6.0, 1.0))
-	strip(distance, y + 0.02, WIDTH, 0.9, FINISH)
-	for x: float in [-3.82, 3.82]:
+	finish = sensor(Vector3(x_center, y + 2.2, -distance), Vector3(width + 0.2, 6.0, 1.0))
+	strip(distance, y + 0.02, width, 0.9, FINISH, x_center)
+	for x: float in [x_center - width / 2 + 0.18, x_center + width / 2 - 0.18]:
 		var foot := box(self, Vector3(0.56, 0.32, 0.55), Color("#62506a"), false)
 		foot.position = Vector3(x, y + 0.16, -distance)
 		var pillar := box(self, Vector3(0.29, 3.4, 0.28), FINISH, false, true)
 		pillar.position = Vector3(x, y + 1.7, -distance)
-	var lintel := box(self, Vector3(7.9, 0.28, 0.32), FINISH, false, true)
-	lintel.position = Vector3(0, y + 3.4, -distance)
+	var lintel := box(self, Vector3(width - 0.1, 0.28, 0.32), FINISH, false, true)
+	lintel.position = Vector3(x_center, y + 3.4, -distance)
 	var sign_root := Node3D.new()
-	sign_root.position = Vector3(0, y + 3.41, -distance + 0.17)
+	sign_root.position = Vector3(x_center, y + 3.41, -distance + 0.17)
 	add_child(sign_root)
 	box(sign_root, Vector3(1.9, 0.82, 0.26), Color("#413044"), false)
 	for i in range(4):
@@ -207,9 +229,9 @@ func sensor(at: Vector3, size: Vector3) -> Area3D:
 	return area
 
 
-func strip(distance: float, y: float, width: float, depth: float, color: Color) -> void:
+func strip(distance: float, y: float, width: float, depth: float, color: Color, x := 0.0) -> void:
 	var paint := box(self, Vector3(width, 0.022, depth), color, false, true)
-	paint.position = Vector3(0, y, -distance)
+	paint.position = Vector3(x, y, -distance)
 
 
 func backstop() -> void:

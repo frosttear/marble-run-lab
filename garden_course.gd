@@ -1,0 +1,250 @@
+extends Node3D
+
+const LENGTH := 914.0
+const SPLITS := [213.0, 434.0, 700.0]
+const FORK_START := 453.0
+const FORK_END := 541.0
+# Each pair identifies a chicane by distance and the side containing its opening.
+const CHICANES := [Vector2(31, -1), Vector2(57, 1), Vector2(223, -1), Vector2(325, 1),
+	Vector2(406, -1), Vector2(587, 1), Vector2(685, -1), Vector2(802, 1), Vector2(848, -1)]
+const CENTERS := [
+	Vector2(0, 0), Vector2(78, 0), Vector2(132, 17), Vector2(189, -13),
+	Vector2(247, 9), Vector2(298, 30), Vector2(352, -6), Vector2(403, 0),
+	Vector2(440, 0), Vector2(564, 0), Vector2(616, -25), Vector2(669, 12),
+	Vector2(723, -18), Vector2(777, 14), Vector2(825, 29), Vector2(868, 7),
+	Vector2(914, 7),
+]
+const WIDTH := 5.2
+const STEP := 2.5
+const COLORS := [Color("#e48680"), Color("#e7ba69"), Color("#78b6a1"), Color("#89b4db"), Color("#b09acd")]
+const RoundedBlock := preload("res://art/rounded_block.gd")
+
+var block := RoundedBlock.make(Vector3.ONE)
+var marker := BoxMesh.new()
+var foliage := SphereMesh.new()
+var planter := CylinderMesh.new()
+var batches: Dictionary = {}
+var palette: Dictionary = {}
+
+
+static func center(z: float) -> float:
+	for i in range(1, CENTERS.size()):
+		var current: Vector2 = CENTERS[i]
+		if z <= current.x:
+			var previous: Vector2 = CENTERS[i - 1]
+			return lerpf(previous.y, current.y, smoothstep(previous.x, current.x, z))
+	return CENTERS[-1].y
+
+
+static func height(z: float) -> float:
+	# Long, mild grades keep the entire route traversable at low speed.
+	var ramp := smoothstep(260.0, 310.0, z) - smoothstep(342.0, 397.0, z)
+	var hill := smoothstep(630.0, 675.0, z) - smoothstep(718.0, 752.0, z)
+	return 2.3 * ramp + 1.6 * hill
+
+
+static func half_width(z: float) -> float:
+	return WIDTH + 1.9 * (smoothstep(426.0, 452.0, z) - smoothstep(542.0, 563.0, z))
+
+
+static func heading(z: float) -> Vector3:
+	return Vector3(center(z + 1.0) - center(z - 1.0), 0, -2.0).normalized()
+
+
+static func lane(z: float, side: float) -> float:
+	return center(z) + side * 3.45 * (smoothstep(438.0, 453.0, z) - smoothstep(540.0, 556.0, z))
+
+
+func build(deck: Material, seed_value: int) -> void:
+	foliage.radial_segments = 12
+	foliage.rings = 6
+	planter.radial_segments = 14
+	planter.top_radius = 0.50
+	planter.bottom_radius = 0.43
+	planter.height = 1.0
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([seed_value, "garden"])
+	for chunk in range(16):
+		var start := -5.0 + chunk * 60.0
+		build_road(start, start + 60.0, deck)
+		build_props(start, rng)
+		flush_props()
+
+	for distance in SPLITS:
+		put_gate(distance, Color("#a594d2"))
+	fork()
+	for barrier: Vector2 in CHICANES:
+		chicane(barrier.x, barrier.y)
+	flush_props()
+
+
+func build_road(start: float, end: float, deck: Material) -> void:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var walls := PackedVector3Array()
+	var shoulders := SurfaceTool.new()
+	shoulders.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(roundi((end - start) / STEP)):
+		var a := start + i * STEP
+		var b := a + STEP
+		quad(surface, edge(a, -1, 0.0), edge(a, 1, 0.0), edge(b, 1, 0.0), edge(b, -1, 0.0))
+		for side: float in [-1.0, 1.0]:
+			var front := edge(a, side, 0.0)
+			var back := edge(b, side, 0.0)
+			var inset_front := edge(a, side, -1.08) + Vector3.UP * 0.012
+			var inset_back := edge(b, side, -1.08) + Vector3.UP * 0.012
+			var lift := Vector3.UP * 0.012
+			if side < 0:
+				quad(shoulders, front + lift, inset_front, inset_back, back + lift)
+			else:
+				quad(shoulders, inset_front, front + lift, back + lift, inset_back)
+			walls.append_array([front, back, back + Vector3.UP * 5.5, front, back + Vector3.UP * 5.5, front + Vector3.UP * 5.5])
+	surface.generate_normals()
+	var mesh := surface.commit()
+	var road := MeshInstance3D.new()
+	road.mesh = mesh
+	road.material_override = deck
+	add_child(road)
+	shoulders.generate_normals()
+	var trim := MeshInstance3D.new()
+	trim.mesh = shoulders.commit()
+	trim.material_override = material(Color("#dac9ae"))
+	trim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(trim)
+	var collision := mesh.get_faces()
+	collision.append_array(walls)
+	if start < 0:
+		var left := edge(-3.5, -1, 0.0)
+		var right := edge(-3.5, 1, 0.0)
+		collision.append_array([left, right, right + Vector3.UP * 5.5, left, right + Vector3.UP * 5.5, left + Vector3.UP * 5.5])
+	var shape := ConcavePolygonShape3D.new()
+	shape.backface_collision = true
+	shape.set_faces(collision)
+	var body := StaticBody3D.new()
+	var hit := CollisionShape3D.new()
+	hit.shape = shape
+	body.add_child(hit)
+	add_child(body)
+
+
+func edge(z: float, side: float, inset: float) -> Vector3:
+	return Vector3(center(z) + side * (half_width(z) + inset), height(z), -z)
+
+
+func quad(surface: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
+	for p: Vector3 in [a, c, b, a, d, c]:
+		surface.add_vertex(p)
+
+
+func build_props(start: float, rng: RandomNumberGenerator) -> void:
+	for i in range(24):
+		var z := start + STEP * (i + 0.5)
+		var tangent := heading(z)
+		for side: float in [-1, 1]:
+			var rail := edge(z, side, 0.30) + Vector3.UP * 0.37
+			put(block, rail, Vector3(0.74, 0.76, 2.7), COLORS[posmod(i + roundi(start / 10.0) + (2 if side > 0 else 0), COLORS.size())], atan2(-tangent.x, -tangent.z))
+		if i % 2 == 0:
+			put(marker, Vector3(center(z), height(z) + 0.024, -z), Vector3(0.12, 0.021, 1.4), Color("#a894c7"), atan2(-tangent.x, -tangent.z))
+		if i % 5 == 3:
+			var side := -1.0 if i % 2 == 0 else 1.0
+			var origin := edge(z, side, rng.randf_range(2.6, 5.7))
+			origin.y -= 0.39
+			var tint: Color = COLORS[rng.randi_range(0, COLORS.size() - 1)]
+			put(planter, origin + Vector3.UP * 0.1, Vector3(2.1, 0.78, 2.1), tint)
+			put(planter, origin + Vector3.UP * 1.29, Vector3(0.19, 1.72, 0.19), Color("#967467"))
+			put(foliage, origin + Vector3.UP * 2.21, Vector3(1.83, 1.47, 1.76), tint.lerp(Color("#83b18a"), 0.68))
+			put(block, origin + Vector3(side * 2.3, 0.30, -1.4), Vector3(1.3, 1.25, 1.6), tint, rng.randf_range(-0.3, 0.3))
+	# Low garden bed underneath each section, clear of the driving surface.
+	put(marker, Vector3(center(start + 30), -1.5, -start - 30), Vector3(84, 0.28, 60.08), Color("#e8e0ce"))
+
+
+func fork() -> void:
+	for i in range(22):
+		var z := FORK_START + (FORK_END - FORK_START) * (i + 0.5) / 22.0
+		var width := lerpf(0.31, 2.3, smoothstep(0.0, 15.0, z - FORK_START) * smoothstep(0.0, 15.0, FORK_END - z))
+		put(block, Vector3(center(z), height(z) + 0.41, -z), Vector3(width, 0.82, 4.05), Color("#d49fbd"))
+		var body := StaticBody3D.new()
+		var collider := CollisionShape3D.new()
+		var shape := BoxShape3D.new()
+		shape.size = Vector3(width, 0.82, 4.03)
+		collider.shape = shape
+		body.add_child(collider)
+		body.position = Vector3(center(z), height(z) + 0.41, -z)
+		add_child(body)
+		for side: float in [-1, 1]:
+			var tint := Color("#79b398") if side < 0 else Color("#c394a5")
+			put(marker, Vector3(lane(z, side), height(z) + 0.024, -z), Vector3(0.26, 0.02, 1.45), tint)
+	# A narrower inside approach leads to the faster green lane.
+	for z: float in [446, 475, 496, 516]:
+		var side := -1.0 if z == 446.0 else 1.0
+		var body := StaticBody3D.new()
+		body.position = Vector3(lane(z, side) + (0.91 if z == 446.0 else -1.32), height(z) + 0.49, -z)
+		var collision := CollisionShape3D.new()
+		var shape := BoxShape3D.new()
+		shape.size = Vector3(1.3, 0.98, 1.24)
+		collision.shape = shape
+		body.add_child(collision)
+		add_child(body)
+		put(block, body.position, shape.size, Color("#e4ac6f"))
+
+
+func chicane(z: float, open_side: float) -> void:
+	var tint := Color("#e29077")
+	var size := Vector3(6.15, 0.88, 1.1)
+	var at := Vector3(center(z) - open_side * 1.98, height(z) + 0.44, -z)
+	var body := StaticBody3D.new()
+	var collider := CollisionShape3D.new()
+	var collision := BoxShape3D.new()
+	collision.size = size
+	collider.shape = collision
+	body.position = at
+	body.add_child(collider)
+	add_child(body)
+	put(block, at, size, tint)
+	for i in range(5):
+		put(marker, at + Vector3(-2.4 + 1.2 * i, 0, 0.555), Vector3(0.23, 0.27, 0.01), Color("#fff0de"))
+	for i in range(5):
+		var marking := z - 10 + i * 1.57
+		var position := Vector3(center(marking) + open_side * 2.7, height(marking) + 0.025, -marking)
+		put(marker, position, Vector3(0.49, 0.02, 0.69), Color("#87ae99"))
+
+
+func put_gate(z: float, tint: Color) -> void:
+	for side: float in [-1, 1]:
+		var p := edge(z, side, 0.35)
+		put(block, p + Vector3.UP * 1.52, Vector3(0.62, 3.3, 0.58), tint)
+	put(block, Vector3(center(z), height(z) + 3.44, -z), Vector3(half_width(z) * 2 + 1.35, 0.48, 0.59), tint)
+	put(marker, Vector3(center(z), height(z) + 0.025, -z), Vector3(half_width(z) * 2, 0.022, 0.65), tint)
+
+
+func put(mesh: Mesh, at: Vector3, size: Vector3, tint: Color, yaw := 0.0) -> void:
+	var key := [mesh.get_instance_id(), tint]
+	if not batches.has(key):
+		batches[key] = {"mesh": mesh, "tint": tint, "transforms": []}
+	var basis := Basis(Vector3.UP, yaw).scaled_local(size)
+	batches[key]["transforms"].append(Transform3D(basis, at))
+
+
+func flush_props() -> void:
+	for batch: Dictionary in batches.values():
+		var instances := MultiMesh.new()
+		instances.transform_format = MultiMesh.TRANSFORM_3D
+		instances.mesh = batch.mesh
+		instances.instance_count = batch.transforms.size()
+		for i in range(instances.instance_count):
+			instances.set_instance_transform(i, batch.transforms[i])
+		var visual := MultiMeshInstance3D.new()
+		visual.multimesh = instances
+		visual.material_override = material(batch.tint)
+		visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(visual)
+	batches.clear()
+
+
+func material(tint: Color) -> StandardMaterial3D:
+	if not palette.has(tint):
+		var result := StandardMaterial3D.new()
+		result.albedo_color = tint
+		result.roughness = 0.73
+		palette[tint] = result
+	return palette[tint]

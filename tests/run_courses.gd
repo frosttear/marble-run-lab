@@ -1,5 +1,7 @@
 extends SceneTree
 
+const Garden := preload("res://garden_course.gd")
+
 var game
 var last_stage := -1
 var hop_tick := -100
@@ -9,6 +11,8 @@ var speed_before_braking := 0.0
 var braking_verified := false
 var initial_cat_rotation: Quaternion
 var model_rolled := false
+var garden_verified := false
+var solo_trial := false
 
 func _initialize() -> void:
 	call_deferred("setup")
@@ -16,6 +20,9 @@ func _initialize() -> void:
 func setup() -> void:
 	game = load("res://main.tscn").instantiate()
 	root.add_child(game)
+	solo_trial = "--trial" in OS.get_cmdline_user_args()
+	if solo_trial:
+		game.start_trial()
 	var cat := game.ball.get_node_or_null("Tabby") as Node3D
 	if not cat or cat.find_children("*", "MeshInstance3D", true, false).is_empty():
 		printerr("FAIL: cat needs a 3D mesh attached to the ball")
@@ -26,7 +33,7 @@ func setup() -> void:
 
 func step() -> void:
 	frame += 1
-	if frame > 3400 or game.recoveries > 0:
+	if frame > 19000 or game.recoveries > 0:
 		printerr("FAIL stage=", game.stage + 1, " pos=", game.ball.position, " recoveries=", game.recoveries)
 		quit(1)
 		return
@@ -40,8 +47,23 @@ func step() -> void:
 		Input.action_release("hop")
 		Input.action_release("brake")
 		if game.overlay.visible:
+			if game.stage == 0:
+				garden_verified = game.stage_time >= 60 and game.stage_time <= 120 and game.sector_times.size() == 3
+				if not garden_verified:
+					printerr("FAIL: garden timing or sector markers")
+					quit(1)
+					return
+				if solo_trial:
+					var record := ConfigFile.new()
+					if record.load(game.GARDEN_RECORD) != OK or game.best_trial <= 0.0 or not is_equal_approx(float(record.get_value("garden", "best", 0.0)), game.best_trial):
+						printerr("FAIL: solo trial did not persist the best time")
+						quit(1)
+						return
+					print("TRIAL PASS: four sectors and local best time")
+					quit()
+					return
 			if game.stage == 2:
-				if not model_rolled or not braking_verified or game.peak_speed < 15.0 or game.upgrades[1] != 2:
+				if not garden_verified or not model_rolled or not braking_verified or game.peak_speed < 15.0 or game.upgrades[1] != 2:
 					printerr("FAIL: expected a rolling cat mesh, working brakes, a boost, and two applied perks")
 					quit(1)
 					return
@@ -68,6 +90,22 @@ func step() -> void:
 		if brake_frames == 32 and not braking_verified:
 			braking_verified = velocity.length() < speed_before_braking - 2.0
 	var x_target := 0.0
+	if game.stage == 0:
+		var side := -1.0 if "--inner" in OS.get_cmdline_user_args() else 1.0
+		var tangent := Garden.heading(distance)
+		x_target = Garden.lane(distance + 5.0, side)
+		for barrier: Vector2 in Garden.CHICANES:
+			var lead := barrier.x - distance
+			if lead > -2.3 and lead < 19.0:
+				x_target = Garden.center(distance + 4.0) + barrier.y * 3.12
+				break
+		if side < 0 and distance > 440.0 and distance < 450.0:
+			x_target -= 0.57
+		var predicted := ball_pos.x + velocity.x * 0.25
+		var steer := clampf((x_target - predicted) * 0.31 - tangent.x * 0.54, -0.85, 0.85)
+		set_action_strength("left", -steer)
+		set_action_strength("right", steer)
+		return
 	if game.stage == 1:
 		# Move toward the open side of each sweeper, then line up with the ferry.
 		for i in [0, 1, 3]:
@@ -89,5 +127,12 @@ func step() -> void:
 func set_action(action: StringName, pressed: bool) -> void:
 	if pressed:
 		Input.action_press(action)
+	else:
+		Input.action_release(action)
+
+
+func set_action_strength(action: StringName, strength: float) -> void:
+	if strength > 0.02:
+		Input.action_press(action, strength)
 	else:
 		Input.action_release(action)
