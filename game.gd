@@ -311,7 +311,8 @@ func create_hud() -> void:
 		quick_actions.add_child(quick)
 	quick_actions.get_child(0).pressed.connect(retry)
 	quick_actions.get_child(1).pressed.connect(new_run.bind(true))
-	quick_actions.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 26)
+	quick_actions.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	quick_actions.offset_top = 26
 	quick_actions.hide()
 	overlay = CenterContainer.new()
 	hud.add_child(overlay)
@@ -338,6 +339,8 @@ func resize_hud() -> void:
 	hud_top.size.x = 760 if portrait else 0
 	stats.add_theme_font_size_override("font_size", 31 if portrait else 16)
 	result_panel.custom_minimum_size.x = 880 if portrait else 470
+	quick_actions.offset_left = -346 if portrait else -304
+	quick_actions.offset_right = -26
 	for child in quick_actions.get_children():
 		child.custom_minimum_size = Vector2(153, 146) if portrait else Vector2(132, 85)
 		child.add_theme_font_size_override("font_size", 35 if portrait else 26)
