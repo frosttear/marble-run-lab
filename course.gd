@@ -104,6 +104,8 @@ func speed_limit(position: Vector3) -> float:
 
 func advance(delta: float) -> void:
 	elapsed += delta
+	if garden:
+		garden.advance(delta)
 	for body in movers:
 		var origin: Vector3 = body.get_meta("origin")
 		var amplitude: float = body.get_meta("amplitude")

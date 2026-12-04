@@ -12,6 +12,7 @@ var braking_verified := false
 var initial_cat_rotation: Quaternion
 var model_rolled := false
 var garden_verified := false
+var spring_verified := false
 var solo_trial := false
 
 func _initialize() -> void:
@@ -48,7 +49,7 @@ func step() -> void:
 		Input.action_release("brake")
 		if game.overlay.visible:
 			if game.stage == 0:
-				garden_verified = game.stage_time >= 60 and game.stage_time <= 120 and game.sector_times.size() == 3
+				garden_verified = game.stage_time >= 60 and game.stage_time <= 120 and game.sector_times.size() == 3 and spring_verified
 				if not garden_verified:
 					printerr("FAIL: garden timing or sector markers")
 					quit(1)
@@ -91,6 +92,7 @@ func step() -> void:
 			braking_verified = velocity.length() < speed_before_braking - 2.0
 	var x_target := 0.0
 	if game.stage == 0:
+		spring_verified = spring_verified or (game.pad_contact >= 0 and velocity.y > 4.5)
 		var side := -1.0 if "--inner" in OS.get_cmdline_user_args() else 1.0
 		var tangent := Garden.heading(distance)
 		x_target = Garden.lane(distance + 5.0, side)

@@ -5,8 +5,13 @@ const SPLITS := [213.0, 434.0, 700.0]
 const FORK_START := 453.0
 const FORK_END := 541.0
 # Each pair identifies a chicane by distance and the side containing its opening.
-const CHICANES := [Vector2(31, -1), Vector2(57, 1), Vector2(223, -1), Vector2(325, 1),
-	Vector2(406, -1), Vector2(587, 1), Vector2(685, -1), Vector2(802, 1), Vector2(848, -1)]
+const CHICANES := [Vector2(31, -1), Vector2(57, 1), Vector2(685, -1)]
+const MOVING_GATES := [247.0, 331.0, 407.0]
+const SPRINGS := [Vector2(163.0, 0.0), Vector2(374.0, -2.5), Vector2(752.0, 0.0),
+	Vector2(798.0, 2.15), Vector2(842.0, -2.15)]
+const SPRING_DEPTH := 4.5
+const SPRING_WIDTH := 3.4
+const SECTION_COLORS := [Color("#dbc2ab"), Color("#8cb9b7"), Color("#b9c990"), Color("#c4a7ca")]
 const CENTERS := [
 	Vector2(0, 0), Vector2(78, 0), Vector2(132, 17), Vector2(189, -13),
 	Vector2(247, 9), Vector2(298, 30), Vector2(352, -6), Vector2(403, 0),
@@ -28,6 +33,8 @@ var foliage := SphereMesh.new()
 var planter := CylinderMesh.new()
 var batches: Dictionary = {}
 var palette: Dictionary = {}
+var gates: Array[AnimatableBody3D] = []
+var stage_clock := 0.0
 
 
 static func center(z: float) -> float:
@@ -43,7 +50,8 @@ static func height(z: float) -> float:
 	# Long, mild grades keep the entire route traversable at low speed.
 	var ramp := smoothstep(260.0, 310.0, z) - smoothstep(342.0, 397.0, z)
 	var hill := smoothstep(630.0, 675.0, z) - smoothstep(718.0, 752.0, z)
-	return 2.3 * ramp + 1.6 * hill
+	var rollers := 0.52 * sin((z - 742.0) * 0.32) * (smoothstep(742.0, 757.0, z) - smoothstep(851.0, 865.0, z))
+	return 2.3 * ramp + 1.6 * hill + rollers
 
 
 static func half_width(z: float) -> float:
@@ -56,6 +64,22 @@ static func heading(z: float) -> Vector3:
 
 static func lane(z: float, side: float) -> float:
 	return center(z) + side * 3.45 * (smoothstep(438.0, 453.0, z) - smoothstep(540.0, 556.0, z))
+
+
+func advance(delta: float) -> void:
+	stage_clock += delta
+	for i in range(gates.size()):
+		var z: float = MOVING_GATES[i]
+		gates[i].position.x = center(z) + 2.9 * sin(stage_clock * (1.12 + i * 0.17) + i * 2.08)
+
+
+func spring_index(position: Vector3) -> int:
+	var z := -position.z
+	for i in range(SPRINGS.size()):
+		var pad: Vector2 = SPRINGS[i]
+		if absf(z - pad.x) <= SPRING_DEPTH * 0.5 and absf(position.x - center(z) - pad.y) <= SPRING_WIDTH * 0.5:
+			return i
+	return -1
 
 
 func build(deck: Material, seed_value: int) -> void:
@@ -76,6 +100,10 @@ func build(deck: Material, seed_value: int) -> void:
 	for distance in SPLITS:
 		put_gate(distance, Color("#a594d2"))
 	fork()
+	for i in range(MOVING_GATES.size()):
+		build_gate(MOVING_GATES[i], i)
+	for pad: Vector2 in SPRINGS:
+		build_spring(pad)
 	for barrier: Vector2 in CHICANES:
 		chicane(barrier.x, barrier.y)
 	flush_props()
@@ -113,7 +141,9 @@ func build_road(start: float, end: float, deck: Material) -> void:
 	shoulders.generate_normals()
 	var trim := MeshInstance3D.new()
 	trim.mesh = shoulders.commit()
-	trim.material_override = material(Color("#a9997b"))
+	var distance := (start + end) * 0.5
+	var section := int(distance >= SPLITS[0]) + int(distance >= SPLITS[1]) + int(distance >= SPLITS[2])
+	trim.material_override = material(SECTION_COLORS[section].darkened(0.20))
 	trim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(trim)
 	var collision := mesh.get_faces()
@@ -175,7 +205,9 @@ func build_props(start: float, rng: RandomNumberGenerator) -> void:
 			put(foliage, origin + Vector3.UP * 2.21, Vector3(1.83, 1.47, 1.76), tint.lerp(Color("#83b18a"), 0.68))
 			put(block, origin + Vector3(side * 2.3, 0.30, -1.4), Vector3(1.3, 1.25, 1.6), tint, rng.randf_range(-0.3, 0.3))
 	# Low garden bed underneath each section, clear of the driving surface.
-	put(marker, Vector3(center(start + 30), -1.5, -start - 30), Vector3(84, 0.28, 60.08), Color("#b2bba4"))
+	var distance := start + 30.0
+	var section := int(distance >= SPLITS[0]) + int(distance >= SPLITS[1]) + int(distance >= SPLITS[2])
+	put(marker, Vector3(center(distance), -1.5, -distance), Vector3(84, 0.28, 60.08), SECTION_COLORS[section])
 
 
 func fork() -> void:
@@ -206,6 +238,52 @@ func fork() -> void:
 		body.add_child(collision)
 		add_child(body)
 		put(block, body.position, shape.size, Color("#e4ac6f"))
+
+
+func build_gate(distance: float, index: int) -> void:
+	var gate := AnimatableBody3D.new()
+	gate.position = Vector3(center(distance), height(distance) + 0.48, -distance)
+	var size := Vector3(2.86, 0.86, 1.12)
+	var shape := BoxShape3D.new()
+	shape.size = size
+	var hit := CollisionShape3D.new()
+	hit.shape = shape
+	gate.add_child(hit)
+	var face := MeshInstance3D.new()
+	face.mesh = block
+	face.scale = size
+	face.material_override = material(Color("#e18f79") if index % 2 == 0 else Color("#b48bc5"))
+	gate.add_child(face)
+	add_child(gate)
+	gates.append(gate)
+	var y := height(distance)
+	put(marker, Vector3(center(distance), y + 0.035, -distance),
+		Vector3(half_width(distance) * 1.93, 0.03, 0.26), Color("#c48372"))
+
+
+func build_spring(pad: Vector2) -> void:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(6):
+		var start := pad.x - SPRING_DEPTH * 0.5 + i * SPRING_DEPTH / 6.0
+		var end := start + SPRING_DEPTH / 6.0
+		var half := SPRING_WIDTH * 0.5
+		quad(surface,
+			Vector3(center(start) + pad.y - half, height(start) + 0.055, -start),
+			Vector3(center(start) + pad.y + half, height(start) + 0.055, -start),
+			Vector3(center(end) + pad.y + half, height(end) + 0.055, -end),
+			Vector3(center(end) + pad.y - half, height(end) + 0.055, -end))
+	surface.generate_normals()
+	var part := MeshInstance3D.new()
+	part.mesh = surface.commit()
+	part.material_override = material(Color("#4c9c99"))
+	part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(part)
+	for row: float in [-1.04, 0.0, 1.04]:
+		for side: float in [-1.0, 1.0]:
+			var z := pad.x + row
+			put(marker, Vector3(center(z) + pad.y + side * 0.41, height(z) + 0.087, -z),
+				Vector3(1.05, 0.028, 0.16), Color("#ffefb1"), side * 0.42)
 
 
 func chicane(z: float, open_side: float) -> void:

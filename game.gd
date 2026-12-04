@@ -4,9 +4,12 @@ const Course := preload("res://course.gd")
 const TouchControls := preload("res://touch_controls.gd")
 const CatModel := preload("res://cat_model.gd")
 const UI_FONT := preload("res://art/PlaygroundSansSC.otf")
-const GARDEN_RECORD := "user://garden_time_trial.cfg"
+const GARDEN_RECORD := "user://garden_spring_time_trial.cfg"
 const GARDEN_TRIAL_SEED := 2718
 const RADIUS := 0.42
+const JUMP_SPEED := 5.85
+const JUMP_BUFFER := 0.15
+const COYOTE_TIME := 0.09
 const UPGRADES = ["灵活转向", "强力刹车", "轻盈起跳"]
 const PERKS = ["提高推力", "缩短制动距离", "跳得更高"]
 
@@ -20,6 +23,14 @@ var recoveries := 0
 var upgrades: Array[int] = [0, 0, 0]
 var course: Course
 var ball: RigidBody3D
+var cat_visual: Node3D
+var jump_pending := 0.0
+var ground_grace := 0.0
+var takeoff_lock := 0.0
+var pad_contact := -1
+var fall_speed := 0.0
+var contact_ring := TorusMesh.new()
+var ring_material := StandardMaterial3D.new()
 var touch: TouchControls
 var footer: Label
 var quick_actions: HBoxContainer
@@ -68,6 +79,12 @@ func _ready() -> void:
 	camera.fov = 60
 	camera.current = true
 	add_child(camera)
+	contact_ring.inner_radius = 0.43
+	contact_ring.outer_radius = 0.50
+	contact_ring.rings = 16
+	contact_ring.ring_segments = 5
+	ring_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ring_material.albedo_color = Color("#f2d991")
 	create_hud()
 	var record := ConfigFile.new()
 	if record.load(GARDEN_RECORD) == OK:
@@ -101,6 +118,7 @@ func load_stage() -> void:
 	world.environment.sky = course.make_sky(stage)
 	world.environment.fog_light_color = Course.HORIZON[stage]
 	ball = make_ball()
+	reset_jump()
 	touch.prepare(true)
 	course.finish.body_entered.connect(on_finish)
 	if course.boost:
@@ -145,6 +163,7 @@ func make_ball() -> RigidBody3D:
 	cat.rotation = Vector3(-0.38, -0.22, 0)
 	cat.build(RADIUS * 1.05)
 	body.add_child(cat)
+	cat_visual = cat
 	add_child(body)
 	return body
 
@@ -172,9 +191,11 @@ func _physics_process(delta: float) -> void:
 		ball.linear_velocity = Vector3.ZERO
 		ball.angular_velocity = Vector3.ZERO
 		ball.position = safe_position
+		reset_jump()
 		return
 	var planar := Vector3(velocity.x, 0, velocity.z)
-	var grounded := on_ground()
+	var grounded := on_ground() and velocity.y < 1.2 and takeoff_lock <= 0.0
+	update_jump(delta, wants_hop, grounded, forward)
 	if grounded and lateral < width - RADIUS:
 		safe_position = ball.position + Vector3.UP * 0.065
 	var cap := course.speed_limit(ball.position)
@@ -189,8 +210,63 @@ func _physics_process(delta: float) -> void:
 	elif drive.length_squared() > 0 and planar.dot(drive.normalized()) < cap:
 		var power := 19.0 + upgrades[0] * 3.0
 		ball.apply_central_force(drive * power * (1.0 if grounded else 0.38))
-	if grounded and wants_hop:
-		ball.apply_central_impulse(Vector3.UP * (4.15 + upgrades[2] * 0.7))
+
+
+func reset_jump() -> void:
+	jump_pending = 0.0
+	ground_grace = 0.0
+	takeoff_lock = 0.0
+	pad_contact = -1
+	fall_speed = 0.0
+
+
+func update_jump(delta: float, pressed: bool, grounded: bool, forward: Vector3) -> void:
+	jump_pending = JUMP_BUFFER if pressed else maxf(0.0, jump_pending - delta)
+	takeoff_lock = maxf(0.0, takeoff_lock - delta)
+	ground_grace = COYOTE_TIME if grounded else maxf(0.0, ground_grace - delta)
+	if grounded:
+		if fall_speed > 3.3:
+			pulse_jump(0.64, true)
+		fall_speed = 0.0
+	elif ball.linear_velocity.y < -0.2:
+		fall_speed = maxf(fall_speed, -ball.linear_velocity.y)
+		ball.apply_central_force(Vector3.DOWN * 6.2)
+
+	var spring := course.garden.spring_index(ball.position) if course.garden else -1
+	if grounded and spring >= 0 and spring != pad_contact:
+		pad_contact = spring
+		launch(JUMP_SPEED + 0.7, forward * 1.5)
+	elif ground_grace > 0.0 and jump_pending > 0.0:
+		launch(JUMP_SPEED + upgrades[2] * 0.69, Vector3.ZERO)
+	if spring < 0:
+		pad_contact = -1
+
+
+func launch(up_speed: float, forward_impulse: Vector3) -> void:
+	var lift := maxf(0.0, up_speed - ball.linear_velocity.y)
+	ball.apply_central_impulse(Vector3.UP * lift + forward_impulse)
+	jump_pending = 0.0
+	ground_grace = 0.0
+	takeoff_lock = 0.15
+	pulse_jump(0.51, false)
+
+
+func pulse_jump(size: float, landed: bool) -> void:
+	var ring := MeshInstance3D.new()
+	ring.mesh = contact_ring
+	ring.material_override = ring_material
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	course.add_child(ring)
+	ring.global_position = ball.global_position - Vector3.UP * (RADIUS - 0.075)
+	ring.scale = Vector3(size, 0.24, size)
+	var tween := ring.create_tween()
+	tween.tween_property(ring, "scale", Vector3(size * 3.2, 0.04, size * 3.2), 0.25)
+	tween.tween_callback(ring.queue_free)
+	var base := RADIUS * 1.05
+	# The mesh briefly squashes or stretches while its spherical collider stays fixed.
+	var stretch := 0.78 if landed else 1.17
+	cat_visual.scale = Vector3(1.0 / sqrt(stretch), stretch, 1.0 / sqrt(stretch)) * base
+	cat_visual.create_tween().tween_property(cat_visual, "scale", Vector3.ONE * base, 0.17)
 
 
 func on_ground() -> bool:
@@ -213,7 +289,14 @@ func _process(delta: float) -> void:
 		stats.text = "用时 %s     最佳 %s" % [time_text(stage_time), time_text(best_trial) if best_trial > 0 else "—"]
 	if course.garden:
 		var distance := -ball.position.z
-		subtitle.text = "左侧加速道 · 右侧常规道" if distance > 410.0 and distance < 557.0 else Course.HINTS[stage]
+		if distance < 213.0:
+			subtitle.text = "花园弯道 · 青色弹板会自动弹起"
+		elif distance < 434.0:
+			subtitle.text = "起伏工坊 · 看准横移积木的空档"
+		elif distance < 700.0:
+			subtitle.text = "左侧加速道 · 右侧常规道"
+		else:
+			subtitle.text = "弹跳冲刺 · 可用弹板提速，也可沿边通过"
 		var split_index := mini(sector_times.size() + 1, 4)
 		sector_label.text = "分段 %d / 4" % split_index
 		if not sector_times.is_empty():
