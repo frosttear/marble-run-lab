@@ -1,0 +1,81 @@
+extends SceneTree
+
+var game
+var last_stage := -1
+var hop_tick := -100
+var frame := 0
+var brake_frames := 0
+var speed_before_braking := 0.0
+var braking_verified := false
+
+func _initialize() -> void:
+	call_deferred("setup")
+
+func setup() -> void:
+	game = load("res://main.tscn").instantiate()
+	root.add_child(game)
+	physics_frame.connect(step)
+
+func step() -> void:
+	frame += 1
+	if frame > 3400 or game.attempts > 0:
+		printerr("FAIL stage=", game.stage + 1, " pos=", game.ball.position, " retries=", game.attempts)
+		quit(1)
+		return
+	if game.stage != last_stage:
+		last_stage = game.stage
+		hop_tick = -100
+	if not game.active:
+		Input.action_release("forward")
+		Input.action_release("left")
+		Input.action_release("right")
+		Input.action_release("hop")
+		Input.action_release("brake")
+		if game.overlay.visible:
+			if game.stage == 2:
+				if not braking_verified or game.peak_speed < 15.0 or game.upgrades[1] != 2:
+					printerr("FAIL: expected working brakes, a boost, and two applied perks")
+					quit(1)
+					return
+				print("SMOKE PASS: all three finish sensors reached")
+				quit()
+			else:
+				game.pick_upgrade.call_deferred(1)
+		return
+	var ball_pos: Vector3 = game.ball.position
+	var velocity: Vector3 = game.ball.linear_velocity
+	var distance := -ball_pos.z
+	Input.action_press("forward")
+	if game.stage == 0 and distance > 20.0 and brake_frames < 32:
+		if brake_frames == 0:
+			speed_before_braking = velocity.length()
+		brake_frames += 1
+		Input.action_press("brake")
+	else:
+		Input.action_release("brake")
+		if brake_frames == 32 and not braking_verified:
+			braking_verified = velocity.length() < speed_before_braking - 2.0
+	var x_target := 0.0
+	if game.stage == 1:
+		# Move toward the open side of each sweeper, then line up with the ferry.
+		for i in [0, 1, 3]:
+			var hazard: AnimatableBody3D = game.course.movers[i]
+			var ahead := -hazard.position.z - distance
+			if ahead > -0.9 and ahead < 6:
+				x_target = -2.8 if hazard.position.x >= 0 else 2.8
+				break
+		if distance > 19.5 and distance < 30:
+			x_target = game.course.movers[2].position.x * clampf((29.0 - distance) / 6.0, 0.0, 1.0)
+	var error := x_target - ball_pos.x - velocity.x * 0.25
+	set_action("left", error < -0.12)
+	set_action("right", error > 0.12)
+	var hop: bool = game.stage == 1 and distance > 22 and distance < 22.8 and frame - hop_tick > 40
+	set_action("hop", hop)
+	if hop:
+		hop_tick = frame
+
+func set_action(action: StringName, pressed: bool) -> void:
+	if pressed:
+		Input.action_press(action)
+	else:
+		Input.action_release(action)
