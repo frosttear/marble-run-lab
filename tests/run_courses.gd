@@ -14,6 +14,7 @@ var model_rolled := false
 var garden_verified := false
 var spring_verified := false
 var solo_trial := false
+var head_to_head := false
 
 func _initialize() -> void:
 	call_deferred("setup")
@@ -22,7 +23,10 @@ func setup() -> void:
 	game = load("res://main.tscn").instantiate()
 	root.add_child(game)
 	solo_trial = "--trial" in OS.get_cmdline_user_args()
-	if solo_trial:
+	head_to_head = "--race" in OS.get_cmdline_user_args()
+	if head_to_head:
+		game.start_race(0, 0)
+	elif solo_trial:
 		game.start_trial()
 	var cat := game.ball.get_node_or_null("Tabby") as Node3D
 	if not cat or cat.find_children("*", "MeshInstance3D", true, false).is_empty():
@@ -53,6 +57,14 @@ func step() -> void:
 				if not garden_verified:
 					printerr("FAIL: garden timing or sector markers")
 					quit(1)
+					return
+				if head_to_head:
+					if game.player_place < 1 or game.player_place > 2:
+						printerr("FAIL: missing placement for player who finished head to head")
+						quit(1)
+						return
+					print("HEAD TO HEAD PASS: player finished in place ", game.player_place)
+					quit()
 					return
 				if solo_trial:
 					var record := ConfigFile.new()

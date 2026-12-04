@@ -1,0 +1,71 @@
+extends SceneTree
+
+var game
+var frames := 0
+var map_index := 0
+var difficulty := 0
+var saw_change := false
+
+
+func _initialize() -> void:
+	call_deferred("setup")
+
+
+func setup() -> void:
+	var args := OS.get_cmdline_user_args()
+	map_index = 1 if "--workshop" in args else 0
+	difficulty = 1 if "--challenge" in args else 0
+	game = load("res://main.tscn").instantiate()
+	root.add_child(game)
+	game.start_race(map_index, difficulty)
+	physics_frame.connect(step)
+
+
+func step() -> void:
+	frames += 1
+	if frames == 120 and (game.stage_time != 0.0 or not game.ball.freeze):
+		fail("countdown started the clock or released the grid early")
+		return
+	if frames == 370:
+		if game.ball.freeze or game.grid_time != 0.0 or game.opponents.size() != 1:
+			fail("expected all competitors released after countdown")
+			return
+		# Leave the course clear for the opponent.
+		game.ball.freeze = true
+		game.ball.collision_layer = 0
+		game.ball.collision_mask = 0
+	if game.race_place() > 1:
+		saw_change = true
+	if game.race_finishers == 1:
+		if not saw_change or game.race_place() != 2:
+			fail("live position should change as opponents pass")
+			return
+		for opponent in game.opponents:
+			if opponent.finish_time <= 0.0 or opponent.finish_order <= 0 or opponent.number.text != "仔仔":
+				fail("missing opponent finish result")
+				return
+		if map_index == 0 and game.stage_time > 120:
+			fail("opponents should complete the garden within two minutes")
+			return
+		if map_index == 0:
+			game.sector_times.assign([21.0, 44.0, 71.0])
+		game.on_finish(game.ball)
+		check_result.call_deferred()
+		physics_frame.disconnect(step)
+	elif frames > 14800:
+		for opponent in game.opponents:
+			print("Opponent position=", opponent.position, " finish=", opponent.finish_time)
+		fail("the opponent did not finish")
+
+
+func check_result() -> void:
+	if game.active or game.player_place != 2 or not game.overlay.visible:
+		fail("finish position or result panel did not lock")
+		return
+	print("RACE PASS: the opponent finished on map ", map_index + 1, " at ", game.stage_time, "s")
+	quit()
+
+
+func fail(message: String) -> void:
+	printerr("RACE FAIL: ", message)
+	quit(1)

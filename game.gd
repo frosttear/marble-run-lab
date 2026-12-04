@@ -2,6 +2,7 @@ extends Node3D
 
 const Course := preload("res://course.gd")
 const TouchControls := preload("res://touch_controls.gd")
+const RaceOpponent := preload("res://race_opponent.gd")
 const CatModel := preload("res://cat_model.gd")
 const UI_FONT := preload("res://art/PlaygroundSansSC.otf")
 const GARDEN_RECORD := "user://garden_spring_time_trial.cfg"
@@ -15,6 +16,15 @@ const PERKS = ["提高推力", "缩短制动距离", "跳得更高"]
 
 var stage := 0
 var solo_trial := false
+var racing := false
+var race_picker := false
+var race_difficulty := 0
+var grid_time := 0.0
+var race_finishers := 0
+var player_place := 0
+var opponents: Array[RaceOpponent] = []
+var race_racers: Array[RigidBody3D] = []
+var race_label: Label
 var best_trial := 0.0
 var sector_times: Array[float] = []
 var sector_label: Label
@@ -105,6 +115,15 @@ func bind(action: StringName, keys: Array) -> void:
 
 
 func load_stage() -> void:
+	for opponent in opponents:
+		remove_child(opponent)
+		opponent.queue_free()
+	opponents.clear()
+	race_racers.clear()
+	race_finishers = 0
+	player_place = 0
+	race_picker = false
+	grid_time = 0.0
 	if is_instance_valid(course):
 		remove_child(course)
 		course.queue_free()
@@ -113,12 +132,14 @@ func load_stage() -> void:
 		ball.queue_free()
 	course = Course.new()
 	add_child(course)
-	course.build(stage, GARDEN_TRIAL_SEED if solo_trial else run_seed)
+	course.build(stage, GARDEN_TRIAL_SEED if solo_trial or racing else run_seed)
 	sector_times.clear()
 	world.environment.sky = course.make_sky(stage)
 	world.environment.fog_light_color = Course.HORIZON[stage]
 	ball = make_ball()
 	reset_jump()
+	if racing:
+		set_starting_grid()
 	touch.prepare(true)
 	course.finish.body_entered.connect(on_finish)
 	if course.boost:
@@ -133,10 +154,13 @@ func load_stage() -> void:
 	update_camera(1.0)
 	overlay.hide()
 	title.text = "积木花园 · 单图计时" if solo_trial else "第 %d 关 / 共 3 关    %s" % [stage + 1, Course.TITLES[stage]]
+	if racing:
+		title.text = Course.TITLES[stage] + " · 动物竞速"
+	race_label.visible = racing
 	sector_label.visible = course.garden != null
 	title.add_theme_color_override("font_color", course.accent.darkened(0.48))
 	subtitle.text = Course.HINTS[stage]
-	print("GLASSLINE start stage=%d seed=%d trial=%s" % [stage + 1, GARDEN_TRIAL_SEED if solo_trial else run_seed, solo_trial])
+	print("GLASSLINE start stage=%d seed=%d trial=%s race=%s" % [stage + 1, GARDEN_TRIAL_SEED if solo_trial or racing else run_seed, solo_trial, racing])
 
 
 func make_ball() -> RigidBody3D:
@@ -170,7 +194,16 @@ func make_ball() -> RigidBody3D:
 func _physics_process(delta: float) -> void:
 	if not active:
 		return
+	if racing and grid_time > 0.0:
+		grid_time = maxf(0.0, grid_time - delta)
+		if grid_time == 0.0:
+			for racer in race_racers:
+				racer.freeze = false
+			clock_running = true
+		return
 	course.advance(delta)
+	for opponent in opponents:
+		opponent.drive(course, delta, stage_time, race_difficulty, race_racers)
 	var velocity := ball.linear_velocity
 	acceleration = (velocity - previous_velocity).length() / delta
 	peak_speed = maxf(peak_speed, velocity.length())
@@ -281,11 +314,16 @@ func _process(delta: float) -> void:
 		return
 	update_camera(1.0 - exp(-8.0 * delta))
 	footer.visible = not touch.touch_device
-	quick_actions.visible = active
+	quick_actions.visible = active and (not racing or grid_time <= 0.0)
 
 	var elapsed := completed_time() if not active else completed_time() + stage_time
 	stats.text = "本关 %s     总计 %s" % [time_text(stage_time), time_text(elapsed)]
-	if solo_trial:
+	if racing:
+		stats.text = "用时 %s" % time_text(stage_time)
+		var difficulty := "轻松" if race_difficulty == 0 else "挑战"
+		race_label.text = "%s    %d" % ["准备出发", ceili(grid_time)] if grid_time > 0.0 else "%s    第 %d / %d 名" % [
+			difficulty, race_place(), race_racers.size()]
+	elif solo_trial:
 		stats.text = "用时 %s     最佳 %s" % [time_text(stage_time), time_text(best_trial) if best_trial > 0 else "—"]
 	if course.garden:
 		var distance := -ball.position.z
@@ -331,9 +369,24 @@ func apply_boost() -> void:
 
 
 func on_finish(body: Node3D) -> void:
-	if active and body == ball:
+	if not active:
+		return
+	if body == ball:
+		if course.garden and sector_times.size() != Course.Garden.SPLITS.size():
+			return
+		if racing:
+			player_place = race_finishers + 1
 		active = false
 		finish_stage.call_deferred()
+	elif racing and body is RaceOpponent:
+		var opponent := body as RaceOpponent
+		if opponent.finish_order > 0 or (course.garden and opponent.passed_splits != Course.Garden.SPLITS.size()):
+			return
+		race_finishers += 1
+		opponent.finish_time = stage_time
+		opponent.finish_order = race_finishers
+		opponent.set_deferred("freeze", true)
+		opponent.set_deferred("collision_layer", 0)
 
 
 func finish_stage() -> void:
@@ -341,7 +394,9 @@ func finish_stage() -> void:
 	touch.prepare(false)
 	ball.freeze = true
 	print("GLASSLINE clear stage=%d seed=%d time=%.2f total=%.2f" % [stage + 1, run_seed, stage_time, completed_time()])
-	if solo_trial:
+	if racing:
+		finish_race()
+	elif solo_trial:
 		finish_trial()
 	elif stage == 2:
 		show_panel("总用时  " + time_text(completed_time()), "分段用时    %s   /   %s   /   %s" % [time_text(splits[0]), time_text(splits[1]), time_text(splits[2])])
@@ -354,10 +409,87 @@ func finish_stage() -> void:
 
 
 func pick_upgrade(index: int) -> void:
-	if active or solo_trial or stage >= 2:
+	if active or solo_trial or racing or race_picker or stage >= 2:
 		return
 	upgrades[index] += 1
 	stage += 1
+	load_stage()
+
+
+func set_starting_grid() -> void:
+	grid_time = 3.0
+	ball.collision_mask = 3
+	ball.freeze = true
+	race_racers.append(ball)
+	var opponent := RaceOpponent.new()
+	opponent.setup(Vector3(-1.52, RADIUS + 0.04, 0.0), UI_FONT)
+	opponent.freeze = true
+	add_child(opponent)
+	opponents.append(opponent)
+	race_racers.append(opponent)
+
+
+func race_place() -> int:
+	if player_place > 0:
+		return player_place
+	var place := 1
+	for opponent in opponents:
+		if opponent.finish_order > 0 or opponent.passed_splits > sector_times.size() or (
+			opponent.passed_splits == sector_times.size() and opponent.position.z < ball.position.z - 0.03):
+			place += 1
+	return place
+
+
+func finish_race() -> void:
+	for opponent in opponents:
+		opponent.freeze = true
+	var sorted := opponents.duplicate()
+	sorted.sort_custom(func(a: RaceOpponent, b: RaceOpponent) -> bool:
+		if a.finish_order != b.finish_order:
+			if a.finish_order == 0 or b.finish_order == 0:
+				return a.finish_order > b.finish_order
+			return a.finish_order < b.finish_order
+		if a.passed_splits != b.passed_splits:
+			return a.passed_splits > b.passed_splits
+		return a.position.z < b.position.z)
+	show_panel("第 %d 名    %s" % [player_place, time_text(stage_time)], Course.TITLES[stage] + " · 完赛榜")
+	var portrait := get_viewport().get_visible_rect().size.y > get_viewport().get_visible_rect().size.x
+	var detail_size := 31 if portrait else 20
+	for i in range(race_racers.size()):
+		if i + 1 == player_place:
+			label(choices, "%d    羊羊    %s" % [i + 1, time_text(stage_time)], detail_size)
+			continue
+		var opponent: RaceOpponent = sorted[i if i + 1 < player_place else i - 1]
+		if opponent.finish_order == 0:
+			label(choices, "—    %s    仍在赛道" % RaceOpponent.RACER_NAME, detail_size)
+		else:
+			label(choices, "%d    %s    %s" % [opponent.finish_order, RaceOpponent.RACER_NAME, time_text(opponent.finish_time)], detail_size)
+	add_choice("再跑一次  ·  R", start_race.bind(stage, race_difficulty))
+	add_choice("选择比赛  ·  C", open_race_picker)
+
+
+func open_race_picker() -> void:
+	race_picker = true
+	active = false
+	touch.prepare(false)
+	for racer in race_racers:
+		racer.freeze = true
+	ball.freeze = true
+	show_panel("动物竞速", "和狗狗仔仔跑一场。")
+	add_choice("积木花园 · 轻松", start_race.bind(0, 0))
+	add_choice("积木花园 · 挑战", start_race.bind(0, 1))
+	add_choice("弹弹工坊 · 轻松", start_race.bind(1, 0))
+	add_choice("弹弹工坊 · 挑战", start_race.bind(1, 1))
+	add_choice("返回闯关", new_run.bind(false))
+
+
+func start_race(course_index: int, difficulty: int) -> void:
+	reset_run()
+	sector_times.clear()
+	solo_trial = false
+	racing = true
+	stage = course_index
+	race_difficulty = difficulty
 	load_stage()
 
 
@@ -380,6 +512,7 @@ func finish_trial() -> void:
 
 func start_trial() -> void:
 	reset_run()
+	racing = false
 	solo_trial = true
 	load_stage()
 
@@ -407,6 +540,7 @@ func new_run(new_seed: bool) -> void:
 	if new_seed:
 		run_seed = int(randi_range(1000, 999999))
 	solo_trial = false
+	racing = false
 	reset_run()
 	load_stage()
 
@@ -419,10 +553,14 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			lab_visible = not lab_visible
 			lab.visible = lab_visible
 		KEY_R:
-			if overlay.visible and solo_trial:
+			if overlay.visible and racing and not race_picker:
+				start_race(stage, race_difficulty)
+			elif overlay.visible and solo_trial:
 				start_trial()
 			elif stage == 2 and overlay.visible:
 				new_run(false)
+		KEY_C:
+			open_race_picker()
 		KEY_T:
 			start_trial()
 		KEY_N:
@@ -452,6 +590,7 @@ func create_hud() -> void:
 	subtitle = label(top, "", 17, Color("#4a3e50"))
 	stats = label(top, "", 16, Color("#49384f"))
 	sector_label = label(top, "", 17, Color("#49384f"))
+	race_label = label(top, "", 26, Color("#49384f"))
 	progress = ProgressBar.new()
 	progress.custom_minimum_size = Vector2(0, 5)
 	progress.max_value = 1.0
@@ -461,7 +600,7 @@ func create_hud() -> void:
 	top.add_child(progress)
 	lab = label(top, "", 15, Color("#a9edff"))
 	lab.hide()
-	footer = label(hud, "方向键 / WASD 移动    Shift 刹车    空格 跳跃    T 单图计时    N 新开一局", 17)
+	footer = label(hud, "方向键 / WASD 移动    Shift 刹车    空格 跳跃    T 单图计时    C 动物竞速    N 新开一局", 17)
 	footer.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	footer.position += Vector2(34, -31)
 	touch = TouchControls.new()
@@ -469,7 +608,7 @@ func create_hud() -> void:
 	quick_actions = HBoxContainer.new()
 	quick_actions.add_theme_constant_override("separation", 14)
 	hud.add_child(quick_actions)
-	for label_text in ["单图计时"]:
+	for label_text in ["动物竞速", "单图计时"]:
 		var quick := Button.new()
 		quick.focus_mode = Control.FOCUS_NONE
 		quick.text = label_text
@@ -477,7 +616,8 @@ func create_hud() -> void:
 		quick.add_theme_font_size_override("font_size", 26)
 		quick.add_theme_stylebox_override("normal", panel_style(Color("#172733cf"), 14, 10))
 		quick_actions.add_child(quick)
-	quick_actions.get_child(0).pressed.connect(start_trial)
+	quick_actions.get_child(0).pressed.connect(open_race_picker)
+	quick_actions.get_child(1).pressed.connect(start_trial)
 	quick_actions.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	quick_actions.offset_top = 26
 	quick_actions.hide()
@@ -503,11 +643,12 @@ func resize_hud() -> void:
 	title.add_theme_font_size_override("font_size", 51 if portrait else 35)
 	subtitle.add_theme_font_size_override("font_size", 36 if portrait else 17)
 	subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if portrait else TextServer.AUTOWRAP_OFF
-	hud_top.size.x = 760 if portrait else 0
+	hud_top.size.x = 790 if portrait else 0
 	stats.add_theme_font_size_override("font_size", 35 if portrait else 22)
 	sector_label.add_theme_font_size_override("font_size", 32 if portrait else 18)
+	race_label.add_theme_font_size_override("font_size", 39 if portrait else 25)
 	result_panel.custom_minimum_size.x = 880 if portrait else 470
-	quick_actions.offset_left = -209 if portrait else -166
+	quick_actions.offset_left = -410 if portrait else -310
 	quick_actions.offset_right = -26
 	for child in quick_actions.get_children():
 		child.custom_minimum_size = Vector2(183, 146) if portrait else Vector2(132, 85)
