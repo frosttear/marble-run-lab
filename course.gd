@@ -96,6 +96,7 @@ func build(stage: int, run_seed: int) -> void:
 			build_lighthouse(phase, rng)
 	build_bonus_route(stage)
 	build_air_balloons(stage)
+	build_pistons(stage, phase)
 	platform_lights(stage)
 	if stage != 0:
 		build_pickups(stage)
@@ -635,6 +636,29 @@ func add_boost_pad(z: float, floor_y: float, x: float, width: float) -> void:
 	boosts.append(sensor(Vector3(x, floor_y + 0.65, -z), Vector3(width, 1.4, 2.4)))
 
 
+func build_pistons(stage: int, phase: float) -> void:
+	# Distance and deck height. Keep clear of spring landings and branch entries.
+	var placements := [
+		[Vector2(214, 0), Vector2(561, 0)],
+		[Vector2(61, 0), Vector2(587, 0)],
+		[Vector2(76, 0), Vector2(399, 0)],
+		[Vector2(111, 0), Vector2(564, 2.2)],
+		[Vector2(89, 0), Vector2(464, 0)],
+		[Vector2(103, 0), Vector2(618, 0)],
+		[Vector2(54, 0), Vector2(748, 5.2)]
+	]
+	var size := Vector3(2.15, 0.86, 1.0)
+	for i in placements[stage].size():
+		var spot: Vector2 = placements[stage][i]
+		var z := spot.x
+		var floor_y := Garden.height(z) if garden else (snow_height(z) if snowy else spot.y)
+		var side := -1.0 if i % 2 == 0 else 1.0
+		var x := center_at(z) + side * width_at(z) * 0.62
+		var body := moving_box(Vector3(x, floor_y + 1.64, -z), size, DANGER)
+		configure_motion(body, 1.12, 1.8 + stage * 0.13, phase + i * PI, Vector3.UP)
+		strip(z, floor_y + 0.024, size.x + 0.18, size.z + 0.14, DANGER, x)
+
+
 func build_air_balloons(stage: int) -> void:
 	# Each entry is a distance and its road height. These are away from
 	# spring-to-hurdle jumps so a marked spring line remains useful.
@@ -757,11 +781,15 @@ func advance(delta: float) -> void:
 	if garden:
 		garden.advance(delta)
 	for body in movers:
-		var origin: Vector3 = body.get_meta("origin")
-		var amplitude: float = body.get_meta("amplitude")
-		var frequency: float = body.get_meta("frequency")
-		var phase: float = body.get_meta("phase")
-		body.position.x = origin.x + amplitude * sin(elapsed * frequency + phase)
+		body.position = mover_position_at(body, elapsed)
+
+
+func mover_position_at(body: AnimatableBody3D, time: float) -> Vector3:
+	var origin: Vector3 = body.get_meta("origin")
+	var travel: Vector3 = body.get_meta("travel")
+	var frequency: float = body.get_meta("frequency")
+	var phase: float = body.get_meta("phase")
+	return origin + travel * sin(time * frequency + phase)
 
 
 func build_pickups(stage: int) -> void:
@@ -905,12 +933,13 @@ func moving_box(at: Vector3, size: Vector3, color: Color) -> AnimatableBody3D:
 	return body
 
 
-func configure_motion(body: AnimatableBody3D, amplitude: float, frequency: float, phase: float) -> void:
+func configure_motion(body: AnimatableBody3D, amplitude: float, frequency: float, phase: float, axis := Vector3.RIGHT) -> void:
+	var travel := axis * amplitude
 	body.set_meta("origin", body.position)
-	body.set_meta("amplitude", amplitude)
+	body.set_meta("travel", travel)
 	body.set_meta("frequency", frequency)
 	body.set_meta("phase", phase)
-	body.position.x += amplitude * sin(phase)
+	body.position += travel * sin(phase)
 	movers.append(body)
 
 

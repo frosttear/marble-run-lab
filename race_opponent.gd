@@ -74,7 +74,8 @@ func drive(course: Course, delta: float, elapsed: float, difficulty: int, racers
 		linear_velocity = Vector3.ZERO
 		angular_velocity = Vector3.ZERO
 		return
-	var target := desired_x(course, distance, tangent, elapsed)
+	var lookahead := clampf(-planar.z * 0.42, 2.5, 7.0)
+	var target := desired_x(course, distance, lookahead, elapsed)
 	for racer in racers:
 		if racer == self or racer.freeze:
 			continue
@@ -82,15 +83,27 @@ func drive(course: Course, delta: float, elapsed: float, difficulty: int, racers
 		var side := racer.position.x - position.x
 		if ahead > 0.05 and ahead < 4.5 and absf(side) < 1.2:
 			target += (-1.0 if side > 0.0 else 1.0) * (1.0 - ahead / 4.5) * 1.35
-	target = clampf(target, home - half + 0.8, home + half - 0.8)
-	var steering := clampf((target - position.x - linear_velocity.x * 0.25) * 0.33 - tangent.x * 0.52, -0.88, 0.88)
-	var direction := (tangent + across * steering * course.grip_at(distance)).normalized()
+	var future_distance := distance + lookahead
+	var future_center := course.center_at(future_distance)
+	var future_width := course.width_at(future_distance) - 0.85
+	target = clampf(target, future_center - future_width, future_center + future_width)
+	var lead_time := lookahead / maxf(-planar.z, 5.0)
+	var steering := clampf((target - position.x - planar.x * lead_time) * 0.42, -1.15, 1.15)
+	var grip := course.grip_at(distance)
+	var direction := (tangent + across * steering * grip).normalized()
 	var variation := 0.28 * sin(elapsed * 0.91)
 	var pace := 1.04
 	if difficulty == 0:
-		pace = 0.88 if course.garden else 0.72
+		pace = 0.72
+		if course.garden:
+			pace = 0.88
+		elif course.snowy or course.coastal:
+			pace = 0.80
 	var cap: float = course.speed_limit(position) * (pace + pace_offset) + variation
-	var slow_for_turn := course.in_bend(distance + 5.0) or course.grip_at(distance + 6.0) < 1.0
+	var next_tangent := course.forward_at(distance + lookahead + 4.0)
+	var on_ice := course.grip_at(future_distance) < 1.0
+	var turn_alignment := tangent.dot(next_tangent)
+	var slow_for_turn := turn_alignment < (0.98 if on_ice else 0.94) or course.in_bend(future_distance)
 	if slow_for_turn:
 		cap = minf(cap * 0.90, 8.6)
 	apply_central_force(Vector3.RIGHT * course.wind_at(distance))
@@ -104,7 +117,7 @@ func drive(course: Course, delta: float, elapsed: float, difficulty: int, racers
 	else:
 		stuck_time = 0.0
 	var pad := course.spring_index(position)
-	var hurdle := course.approaching_snow_hurdle(distance, maxf(1.1, planar.length() * 0.22))
+	var hurdle := position.x - home < 2.5 and course.approaching_snow_hurdle(distance, maxf(1.1, planar.length() * 0.22))
 	if grounded and ((pad >= 0 and pad != spring) or hurdle or stuck_time > 0.65):
 		var lift := 5.1
 		var push := 1.2
@@ -118,23 +131,50 @@ func drive(course: Course, delta: float, elapsed: float, difficulty: int, racers
 		spring = -1
 
 
-func desired_x(course: Course, z: float, tangent: Vector3, elapsed: float) -> float:
+func desired_x(course: Course, z: float, lookahead: float, elapsed: float) -> float:
 	var side := preferred_side
 	var drift := side * 0.65 + sin(elapsed * 0.41) * 0.28
-	var target := course.center_at(z + 5.0) + drift
+	var center := course.center_at(z + lookahead)
+	var target := center + drift
+	if course.snowy:
+		for hurdle: float in Course.SNOW_HURDLES:
+			var ahead := hurdle - z
+			if ahead > -1.2 and ahead < lookahead + 9.0:
+				return center + 2.9 + side * 0.15
 	if course.garden:
-		var lane := Garden.lane(z + 5.0, side)
+		var lane := Garden.lane(z + lookahead, side)
 		if z > 435.0 and z < 555.0:
 			return lane + side * 0.30
 		for barrier: Vector2 in Garden.CHICANES:
 			if barrier.x - z > -2.0 and barrier.x - z < 19.0:
-				return Garden.center(z + 4.0) + barrier.y * 2.95
-	var obstacles: Array[AnimatableBody3D] = course.garden.gates if course.garden else course.movers
-	for obstacle in obstacles:
-		var ahead := (obstacle.position - position).dot(tangent)
-		if ahead > -0.65 and ahead < (11.0 if course.garden else 7.0):
-			var midpoint := course.center_at(-obstacle.position.z)
-			return midpoint + (-1.0 if obstacle.position.x > midpoint else 1.0) * (2.85 if course.garden else 2.65)
+				return center + barrier.y * 2.95
+		# The last sectors alternate wide obstacles along the edges. Hold their shared inside gap.
+		if z >= 555.0:
+			target = center + drift * 0.28
+		for gate in course.garden.gates:
+			var ahead := -gate.position.z - z
+			if ahead > -1.2 and ahead < 11.0:
+				return center + (-2.85 if gate.position.x > course.center_at(-gate.position.z) else 2.85)
+	for rotor in course.rotors:
+		var ahead := -rotor.position.z - z
+		if ahead > -3.1 and ahead < lookahead + 7.0:
+			return center + side * 2.9
+	var nearest := lookahead + 6.0
+	for obstacle in course.movers:
+		var obstacle_z := -obstacle.position.z
+		var ahead := obstacle_z - z
+		if ahead < -1.2 or ahead >= nearest:
+			continue
+		nearest = ahead
+		var travel: Vector3 = obstacle.get_meta("travel")
+		if travel.y != 0.0:
+			target = center + drift * 0.28
+		else:
+			var arrival := maxf(ahead, 0.0) / maxf(-linear_velocity.z, 5.0)
+			var predicted := course.mover_position_at(obstacle, course.elapsed + arrival)
+			var offset := predicted.x - course.center_at(obstacle_z)
+			var bypass := -signf(offset) if absf(offset) > 0.35 else side
+			target = center + bypass * 2.65
 	return course.market_target(z, target)
 
 
