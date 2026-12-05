@@ -5,6 +5,7 @@ const TouchControls := preload("res://touch_controls.gd")
 const RaceOpponent := preload("res://race_opponent.gd")
 const CatModel := preload("res://cat_model.gd")
 const UI_FONT := preload("res://art/PlaygroundSansSC.otf")
+const MENU_FONT := preload("res://art/ZCOOLKuaiLe-Menu.ttf")
 const ADVENTURE_SAVE := "user://yangyang_adventure.cfg"
 const ADVENTURE_STORIES := [
 	"羊羊午睡醒来，发现铃铛被风吹出了院子。\n花盆边有一串脚印，通向积木花园。",
@@ -42,6 +43,8 @@ var branch_cleared := false
 var bonus_label: Label
 var pause_button: Button
 var menu_art: TextureRect
+var menu_title: CenterContainer
+var title_letters: HBoxContainer
 var main_menu_open := false
 var game_paused := false
 var paused_velocities: Dictionary = {}
@@ -161,6 +164,7 @@ func bind(action: StringName, keys: Array) -> void:
 func load_stage() -> void:
 	main_menu_open = false
 	menu_art.hide()
+	menu_title.hide()
 	game_paused = false
 	paused_velocities.clear()
 	branch_entered = false
@@ -297,7 +301,6 @@ func _physics_process(delta: float) -> void:
 	clock_running = clock_running or not direction.is_zero_approx() or wants_hop
 	if clock_running:
 		stage_time += delta
-	update_branch(distance)
 	var lateral := absf(ball.position.x - course.center_at(distance))
 	var width := course.width_at(distance)
 	if ball.position.y < -7.0 or lateral > width + 1.25:
@@ -310,6 +313,7 @@ func _physics_process(delta: float) -> void:
 	var planar := Vector3(velocity.x, 0, velocity.z)
 	ball.apply_central_force(Vector3.RIGHT * course.wind_at(distance))
 	var grounded := on_ground() and velocity.y < 1.2 and takeoff_lock <= 0.0
+	update_branch(distance, not grounded)
 	update_jump(delta, wants_hop, grounded, forward)
 	if grounded and lateral < width - RADIUS:
 		safe_position = ball.position + Vector3.UP * 0.065
@@ -496,14 +500,19 @@ func apply_wall_slowdown(racer: RigidBody3D) -> void:
 		racer.linear_velocity = Vector3(velocity.x * 0.46, velocity.y, velocity.z * 0.46)
 
 
-func update_branch(distance: float) -> void:
+func update_branch(distance: float, airborne := false) -> void:
 	var route := course.bonus_route
 	if not is_adventure() or branch_cleared or route == Vector3.ZERO:
 		return
-	var in_lane := (ball.position.x - course.center_at(distance)) * route.z > 1.75
-	if not in_lane or distance < route.x - 1.0:
+	var lateral := (ball.position.x - course.center_at(distance)) * route.z
+	# A jump can carry the ball over the low divider. Use the horizontal
+	# corridor with a little extra room in the air instead of requiring
+	# continuous contact with the marked floor.
+	var inside := lateral >= (1.05 if airborne else 1.65)
+	if distance < route.x - 1.5 or not inside:
 		branch_entered = false
-	elif distance >= route.x and distance <= route.x + 5.0:
+		return
+	if distance >= route.x - 0.5 and distance <= route.x + 6.0:
 		branch_entered = true
 	elif branch_entered and distance >= route.y:
 		branch_cleared = true
@@ -648,6 +657,7 @@ func begin_adventure_stage() -> void:
 	adventure_intro = false
 	main_menu_open = false
 	menu_art.hide()
+	menu_title.hide()
 	active = true
 	overlay.hide()
 	begin_countdown()
@@ -798,6 +808,7 @@ func finish_race() -> void:
 func show_course_picker(mode: String, description: String, select_course: Callable) -> void:
 	main_menu_open = false
 	menu_art.hide()
+	menu_title.hide()
 	race_picker = true
 	active = false
 	touch.prepare(false)
@@ -918,8 +929,9 @@ func show_main_menu() -> void:
 	ball.freeze = true
 	for opponent in opponents:
 		opponent.freeze = true
-	show_panel("羊羊大闯关", "")
+	show_panel("", "")
 	menu_art.show()
+	menu_title.show()
 	add_choice("继续探险  ·  回车", resume_adventure)
 	add_choice("新开探险  ·  N", new_run.bind(true))
 	add_choice("动物竞速  ·  C", open_race_picker)
@@ -1119,6 +1131,23 @@ func create_hud() -> void:
 	if ResourceLoader.exists("res://art/menu-cover.webp"):
 		menu_art.texture = load("res://art/menu-cover.webp")
 	menu_art.hide()
+	menu_title = CenterContainer.new()
+	hud.add_child(menu_title)
+	menu_title.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	menu_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title_letters = HBoxContainer.new()
+	title_letters.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title_letters.add_theme_constant_override("separation", -3)
+	menu_title.add_child(title_letters)
+	for word in ["羊羊", "大", "闯关"]:
+		var tint := Color("#ffdc8a") if word == "羊羊" else (Color("#ffd0ab") if word == "大" else Color("#e3f7e0"))
+		var letter := label(title_letters, word, 92, tint)
+		letter.add_theme_font_override("font", MENU_FONT)
+		letter.add_theme_color_override("font_outline_color", Color("#513750"))
+		letter.add_theme_constant_override("outline_size", 12)
+		letter.add_theme_color_override("font_shadow_color", Color("#312038d9"))
+		letter.add_theme_constant_override("shadow_offset_y", 8)
+	menu_title.hide()
 	overlay = CenterContainer.new()
 	hud.add_child(overlay)
 	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1156,6 +1185,10 @@ func resize_hud() -> void:
 	var dimensions := get_viewport().get_visible_rect().size
 	var portrait := dimensions.y > dimensions.x
 	overlay.offset_top = dimensions.y * 0.26 if main_menu_open else 0.0
+	menu_title.offset_top = dimensions.y * (0.07 if portrait else 0.045)
+	menu_title.offset_bottom = dimensions.y * (0.21 if portrait else 0.23)
+	for letter: Label in title_letters.get_children():
+		letter.add_theme_font_size_override("font_size", 148 if portrait else 96)
 	start_number.add_theme_font_size_override("font_size", 142 if portrait else 110)
 	start_hint.add_theme_font_size_override("font_size", 46 if portrait else 32)
 	wordmark.add_theme_font_size_override("font_size", 47 if portrait else 29)
@@ -1207,8 +1240,12 @@ func show_panel(heading: String, detail: String) -> void:
 		choices.remove_child(child)
 		child.queue_free()
 	var portrait := get_viewport().get_visible_rect().size.y > get_viewport().get_visible_rect().size.x
-	label(choices, heading, 52 if portrait else 31, course.accent.darkened(0.51))
-	label(choices, detail, 34 if portrait else 22)
+	if not heading.is_empty():
+		var heading_label := label(choices, heading, 52 if portrait else 31, course.accent.darkened(0.51))
+		if race_picker or game_paused:
+			heading_label.add_theme_font_override("font", MENU_FONT)
+	if not detail.is_empty():
+		label(choices, detail, 34 if portrait else 22)
 	overlay.show()
 
 
@@ -1219,7 +1256,9 @@ func add_choice(text: String, callback: Callable, container: Container = null) -
 	var dimensions := get_viewport().get_visible_rect().size
 	var portrait := dimensions.y > dimensions.x
 	button.custom_minimum_size.y = 144 if portrait else 76
-	button.add_theme_font_size_override("font_size", 35 if portrait else 23)
+	button.add_theme_font_size_override("font_size", 40 if portrait else 25)
+	if main_menu_open or race_picker or game_paused:
+		button.add_theme_font_override("font", MENU_FONT)
 	button.add_theme_stylebox_override("normal", panel_style(Color("#263d56"), 7, 6))
 	button.add_theme_stylebox_override("hover", panel_style(Color("#39536d"), 7, 6))
 	button.add_theme_stylebox_override("pressed", panel_style(Color("#477089"), 7, 6))

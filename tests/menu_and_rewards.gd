@@ -10,7 +10,7 @@ func _initialize() -> void:
 func check_features() -> void:
 	game = load("res://main.tscn").instantiate()
 	root.add_child(game)
-	if not game.main_menu_open or not game.menu_art.visible or not game.menu_art.texture:
+	if not game.main_menu_open or not game.menu_art.visible or not game.menu_art.texture or not game.menu_title.visible:
 		fail("the main menu needs its illustrated backdrop")
 		return
 	game.resume_adventure()
@@ -43,8 +43,10 @@ func check_features() -> void:
 		fail("the exit cannot be collected without entering the branch")
 		return
 	for z in range(int(route.x), int(route.y) + 1):
-		game.ball.position.x = game.course.center_at(z) + route.z * 3.0
-		game.update_branch(z)
+		var jumping: bool = z > route.x + 6 and z < route.y - 5
+		game.ball.position.x = game.course.center_at(z) + route.z * (1.3 if jumping else 3.0)
+		game.ball.position.y = 3.0 if jumping else 0.42
+		game.update_branch(z, jumping)
 	if not game.branch_cleared:
 		fail("completing the branch should qualify for a reward")
 		return
@@ -83,7 +85,18 @@ func check_features() -> void:
 	if -racer.linear_velocity.z < 19.8:
 		fail("boost pad should launch the ball at about 21 m/s")
 		return
-	print("PHYSICS PASS: air-wall slowdown and stronger forward boost")
+	game.start_trial(6)
+	var airborne: RigidBody3D = game.ball
+	airborne.position = Vector3(0, 7.0, -253.0)
+	while game.grid_time > 0.0:
+		await physics_frame
+	airborne.linear_velocity = Vector3.UP * 2.0
+	for i in 28:
+		await physics_frame
+	if airborne.position.y <= 5.0 or airborne.linear_velocity.x < 0.8:
+		fail("lighthouse crosswind must affect the ball in the air")
+		return
+	print("PHYSICS PASS: air-wall slowdown, stronger boost and airborne crosswind")
 	print("MENU PASS: illustrated entry, pause/resume, route award, partial reward save, and HUD")
 	quit()
 
