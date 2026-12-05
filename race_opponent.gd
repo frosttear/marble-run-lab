@@ -90,15 +90,21 @@ func drive(course: Course, delta: float, elapsed: float, difficulty: int, racers
 	if difficulty == 0:
 		pace = 0.88 if course.garden else 0.72
 	var cap: float = course.speed_limit(position) * (pace + pace_offset) + variation
-	if planar.dot(direction) < cap:
+	if course.grip_at(distance + 6.0) < 1.0:
+		cap *= 0.80
+	apply_central_force(Vector3.RIGHT * course.wind_at(distance))
+	if grounded and course.grip_at(distance + 6.0) < 1.0 and planar.length() > cap + 1.0:
+		apply_central_force(-planar * 1.35)
+	elif planar.dot(direction) < cap:
 		apply_central_force(direction * (19.0 if grounded else 7.2))
 
 	if grounded and absf(linear_velocity.dot(tangent)) < 0.75:
 		stuck_time += delta
 	else:
 		stuck_time = 0.0
-	var pad := course.garden.spring_index(position) if course.garden else -1
-	if grounded and ((pad >= 0 and pad != spring) or stuck_time > 0.65):
+	var pad := course.spring_index(position)
+	var hurdle := course.approaching_snow_hurdle(distance, maxf(1.1, planar.length() * 0.22))
+	if grounded and ((pad >= 0 and pad != spring) or hurdle or stuck_time > 0.65):
 		apply_central_impulse(Vector3.UP * (6.55 if pad >= 0 else 5.1) + tangent * 1.2)
 		spring = pad
 		stuck_time = 0.0
@@ -123,7 +129,7 @@ func desired_x(course: Course, z: float, tangent: Vector3, elapsed: float) -> fl
 		if ahead > -0.65 and ahead < (11.0 if course.garden else 7.0):
 			var midpoint := course.center_at(-obstacle.position.z)
 			return midpoint + (-1.0 if obstacle.position.x > midpoint else 1.0) * (2.85 if course.garden else 2.65)
-	return target
+	return course.market_target(z, target)
 
 
 func _process(_delta: float) -> void:

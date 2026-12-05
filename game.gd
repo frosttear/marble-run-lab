@@ -263,6 +263,7 @@ func _physics_process(delta: float) -> void:
 		reset_jump()
 		return
 	var planar := Vector3(velocity.x, 0, velocity.z)
+	ball.apply_central_force(Vector3.RIGHT * course.wind_at(distance))
 	var grounded := on_ground() and velocity.y < 1.2 and takeoff_lock <= 0.0
 	update_jump(delta, wants_hop, grounded, forward)
 	if grounded and lateral < width - RADIUS:
@@ -302,7 +303,7 @@ func update_jump(delta: float, pressed: bool, grounded: bool, forward: Vector3) 
 		fall_speed = maxf(fall_speed, -ball.linear_velocity.y)
 		ball.apply_central_force(Vector3.DOWN * 6.2)
 
-	var spring := course.garden.spring_index(ball.position) if course.garden else -1
+	var spring := course.spring_index(ball.position)
 	if grounded and spring >= 0 and spring != pad_contact:
 		pad_contact = spring
 		launch(JUMP_SPEED + 0.7, forward * 1.5)
@@ -350,7 +351,12 @@ func _process(delta: float) -> void:
 	if not is_instance_valid(ball):
 		return
 	update_camera(1.0 - exp(-8.0 * delta))
-	footer.visible = not touch.touch_device
+	var show_shortcuts := not touch.touch_device
+	if footer.visible != show_shortcuts:
+		footer.visible = show_shortcuts
+		for button: Button in choices.find_children("*", "Button", true, false):
+			var caption: String = button.get_meta("desktop_caption", button.text)
+			button.text = caption if show_shortcuts else caption.get_slice("  ·  ", 0)
 	quick_actions.visible = active and grid_time <= 0.0
 
 	var elapsed := completed_time() if not active else completed_time() + stage_time
@@ -477,7 +483,7 @@ func finish_stage() -> void:
 func show_upgrade_picker() -> void:
 	show_panel("本关用时  " + time_text(splits[-1]), "选一个强化，继续下一关。")
 	for index in UPGRADES.size():
-		add_choice("%d   %s  /  %s" % [index + 1, UPGRADES[index], PERKS[index]], pick_upgrade.bind(index))
+		add_choice("%s  /  %s  ·  %d" % [UPGRADES[index], PERKS[index], index + 1], pick_upgrade.bind(index))
 
 
 func show_homecoming() -> void:
@@ -957,7 +963,8 @@ func show_panel(heading: String, detail: String) -> void:
 
 func add_choice(text: String, callback: Callable, container: Container = null) -> void:
 	var button := Button.new()
-	button.text = text
+	button.set_meta("desktop_caption", text)
+	button.text = text.get_slice("  ·  ", 0) if touch.touch_device else text
 	var dimensions := get_viewport().get_visible_rect().size
 	var portrait := dimensions.y > dimensions.x
 	button.custom_minimum_size.y = 144 if portrait else 76

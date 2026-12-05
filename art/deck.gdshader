@@ -27,5 +27,5 @@ void fragment() {
 		surface += sin(world_point.z * 52.0 + sin(world_point.x * 2.4)) * 0.025;
 	}
 	ALBEDO = deck.rgb * mix(surface, 0.78, joint);
-	ROUGHNESS = surface_kind == 1 ? 0.46 : 0.72;
+	ROUGHNESS = surface_kind == 7 ? 0.24 : (surface_kind == 1 ? 0.46 : 0.72);
 }

@@ -133,12 +133,27 @@ func step() -> void:
 		set_action_strength("left", -steer)
 		set_action_strength("right", steer)
 		return
+	if game.course.snowy:
+		var forward: Vector3 = game.course.forward_at(distance)
+		var target: float = game.course.center_at(distance + 2.0)
+		var steer := clampf((target - ball_pos.x - velocity.x * 0.22) * 0.65 - forward.x * 0.82, -0.95, 0.95)
+		set_action_strength("left", -steer)
+		set_action_strength("right", steer)
+		var limit := 9.2 if game.course.grip_at(distance + 6.0) < 1.0 else 14.0
+		set_action("brake", Vector2(velocity.x, velocity.z).length() > limit)
+		set_action("hop", game.course.approaching_snow_hurdle(distance, maxf(1.3, velocity.length() * 0.24)))
+		return
 	if game.stage > 0:
 		for hazard: AnimatableBody3D in game.course.movers:
 			var ahead := -hazard.position.z - distance
 			if ahead > -1.0 and ahead < 11.0:
 				x_target = -2.8 if hazard.position.x >= 0 else 2.8
 				break
+	x_target = game.course.market_target(distance, x_target)
+	if game.course.bridge and distance > 565 and distance < 582:
+		x_target = -1.65
+	elif game.course.bridge and distance > 241 and distance < 255:
+		x_target = 1.65
 	var error := x_target - ball_pos.x - velocity.x * 0.25
 	set_action("left", error < -0.12)
 	set_action("right", error > 0.12)

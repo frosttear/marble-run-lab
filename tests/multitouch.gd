@@ -11,6 +11,12 @@ func check_controls() -> void:
 	root.size = Vector2i(390, 844)
 	game = load("res://main.tscn").instantiate()
 	root.add_child(game)
+	tap(0, Vector2(12, 12), true)
+	tap(0, Vector2(12, 12), false)
+	await wait_steps(2)
+	if game.footer.visible or game.choices.get_child(2).text != "出发":
+		fail("detected touch device still displays keyboard shortcut hints")
+		return
 	game.begin_adventure_stage()
 	await wait_steps(20)
 	var touch = game.touch
