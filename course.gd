@@ -3,13 +3,13 @@ extends Node3D
 const Garden := preload("res://garden_course.gd")
 const RoundedBlock := preload("res://art/rounded_block.gd")
 const CourseScenery := preload("res://course_scenery.gd")
-const DECK_COLORS = [Color("#c6b197"), Color("#dfebe7"), Color("#eee3ec"), Color("#b78a60"), Color("#d1a486"), Color("#e4eef6"), Color("#bcbbb2")]
+const DECK_COLORS = [Color("#c6b197"), Color("#dfebe7"), Color("#eee3ec"), Color("#b78a60"), Color("#d1a486"), Color("#e4eef6"), Color("#798795")]
 const DECK_SHADER := preload("res://art/deck.gdshader")
-const SKY_TOP = [Color("#96becd"), Color("#98c8ce"), Color("#acb6d5"), Color("#72abb5"), Color("#9e8abd"), Color("#7195bc"), Color("#576b9b")]
+const SKY_TOP = [Color("#96becd"), Color("#98c8ce"), Color("#acb6d5"), Color("#72abb5"), Color("#9e8abd"), Color("#7195bc"), Color("#23345d")]
 const SKY_SHADER := preload("res://art/course_sky.gdshader")
-const HORIZON = [Color("#f5ece2"), Color("#e7f1e9"), Color("#f2e7ee"), Color("#d9ead5"), Color("#f5d8bf"), Color("#e9f3ff"), Color("#ffdabb")]
+const HORIZON = [Color("#f5ece2"), Color("#e7f1e9"), Color("#f2e7ee"), Color("#d9ead5"), Color("#f5d8bf"), Color("#e9f3ff"), Color("#e7a58e")]
 const KEY_COLORS = [Color("#ffdbc2"), Color("#e1fbef"), Color("#ffc8dc"), Color("#fff0bd"), Color("#ffcc91"), Color("#d9eeff"), Color("#ffcf9b")]
-const TITLES = ["积木花园", "弹弹工坊", "彩虹坡道", "溪谷木桥", "屋顶集市", "雪坡驿站", "灯塔终点"]
+const TITLES = ["积木花园", "弹弹工坊", "彩虹坡道", "溪谷木桥", "屋顶集市", "雪坡驿站", "潮汐灯塔"]
 const HINTS = [
 	"弯道内侧较快，冲刺段可用弹板跳过低栏。",
 	"入弯前减速，踩青色弹板跳过货架。",
@@ -48,6 +48,8 @@ var spring_pads: Array[Vector3] = []
 var bend_sections: Array[Vector3] = []
 var gusts: Array[Vector3] = []
 var bridge := false
+var coastal := false
+var beacon: Node3D
 var bonus_route := Vector3.ZERO
 var market_obstacles: Array[Vector2] = []
 var movers: Array[AnimatableBody3D] = []
@@ -61,7 +63,8 @@ var collectible_visuals: Array[Node3D] = []
 func build(stage: int, run_seed: int) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([run_seed, stage])
-	accent = PALETTES[posmod(run_seed + stage, PALETTES.size())]
+	coastal = stage == 6
+	accent = Color("#6cafc1") if coastal else PALETTES[posmod(run_seed + stage, PALETTES.size())]
 	deck_material = ShaderMaterial.new()
 	deck_material.shader = DECK_SHADER
 	deck_material.set_shader_parameter("deck", DECK_COLORS[stage].lerp(accent, 0.08))
@@ -373,7 +376,7 @@ func build_ribbon(start: float, end: float, edge: Callable, material: Material, 
 			var back: Vector3 = edge.call(next, side)
 			snow_quad(rails, front - Vector3.UP, back - Vector3.UP, back + Vector3.UP * 6, front + Vector3.UP * 6)
 			if i % 3 == 0:
-				var post := toy_block(self, Vector3(0.42, 0.64, 0.55), Color("#727ba7"), false)
+				var post := toy_block(self, Vector3(0.42, 0.64, 0.55), Color("#3f535f") if coastal else Color("#727ba7"), false)
 				post.position = front + Vector3.UP * 0.25
 	surface.generate_normals()
 	var mesh := surface.commit()
@@ -499,13 +502,70 @@ func build_lighthouse(phase: float, rng: RandomNumberGenerator) -> void:
 	crossing_arm(772, 5.2, 0, false, phase)
 	add_wind_zone(817, 845, 5.2, 11.0)
 	add_boost_pad(853, 5.2, 0, 4.4)
-	for i in range(5):
-		var band := toy_block(self, Vector3(3.3 - i * 0.24, 1.8, 3.1 - i * 0.2),
-			Color("#e48369") if i % 2 == 0 else Color("#fff4d8"), false)
-		band.position = Vector3(-7, 6.1 + i * 1.8, -876)
-	var lantern := box(self, Vector3(2.05, 1.2, 1.95), Color("#fff1a3"), false, true)
-	lantern.position = Vector3(-7, 14.8, -876)
+	build_coast_sea()
+	build_beacon(Vector3(-9.5, 2.4, -875))
 	add_finish(880, 5.2)
+
+
+func build_coast_sea() -> void:
+	var ocean := MeshInstance3D.new()
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(430, 1260)
+	ocean.mesh = plane
+	ocean.position = Vector3(0, -2.1, -445)
+	var shader := ShaderMaterial.new()
+	shader.shader = preload("res://art/coast_water.gdshader")
+	ocean.material_override = shader
+	ocean.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(ocean)
+
+
+func build_beacon(at: Vector3) -> void:
+	coast_cylinder(at + Vector3.UP * 0.45, 1.0, 3.4, 3.8, Color("#4c5968"))
+	for band in range(5):
+		var radius := 2.3 - band * 0.18
+		coast_cylinder(at + Vector3.UP * (2.15 + band * 2.15), 2.18, radius - 0.18, radius,
+			Color("#9f4f4b") if band % 2 == 0 else Color("#e2d4bd"))
+	coast_cylinder(at + Vector3.UP * 12.1, 0.38, 2.15, 2.15, Color("#394352"))
+	coast_cylinder(at + Vector3.UP * 13.0, 1.65, 1.40, 1.40, Color("#ffe7a4"), true)
+	coast_cylinder(at + Vector3.UP * 14.25, 1.25, 0.12, 1.82, Color("#384357"))
+	for i in range(8):
+		var angle := float(i) * TAU / 8.0
+		var post := box(self, Vector3(0.12, 1.8, 0.12), Color("#3d4654"), false)
+		post.position = at + Vector3(cos(angle) * 1.44, 13.0, sin(angle) * 1.44)
+	beacon = Node3D.new()
+	beacon.position = at + Vector3.UP * 13.0
+	add_child(beacon)
+	var sweep := MeshInstance3D.new()
+	var cone := CylinderMesh.new()
+	cone.height = 38.0
+	cone.top_radius = 0.1
+	cone.bottom_radius = 3.8
+	cone.radial_segments = 14
+	sweep.mesh = cone
+	sweep.position.x = 20.0
+	sweep.rotation.z = PI / 2.0
+	var beam := StandardMaterial3D.new()
+	beam.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	beam.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	beam.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	beam.albedo_color = Color(1.0, 0.77, 0.38, 0.10)
+	sweep.material_override = beam
+	sweep.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	beacon.add_child(sweep)
+
+
+func coast_cylinder(at: Vector3, height: float, top: float, bottom: float, tint: Color, lit := false) -> void:
+	var shape := CylinderMesh.new()
+	shape.height = height
+	shape.top_radius = top
+	shape.bottom_radius = bottom
+	shape.radial_segments = 24
+	var visual := MeshInstance3D.new()
+	visual.mesh = shape
+	visual.material_override = make_material(tint, lit)
+	visual.position = at
+	add_child(visual)
 
 
 func add_spring_pad(z: float, y: float) -> void:
@@ -642,6 +702,8 @@ func speed_limit(position: Vector3) -> float:
 
 func advance(delta: float) -> void:
 	elapsed += delta
+	if beacon:
+		beacon.rotation.y = elapsed * 0.42
 	for rotor in rotors:
 		rotor.rotation.y = elapsed * 1.35 + float(rotor.get_meta("initial_phase"))
 	for hammer in hammers:
@@ -738,17 +800,17 @@ func track(x: float, start: float, end: float, low: float, high: float, width: f
 		edge.position = Vector3(side * (width / 2 + 0.14), 2.5, 0)
 		add_box_collision(edge, Vector3(0.76, 7.0, length + 0.40))
 		for i in range(count):
-			var color_index := posmod(roundi(start) + i + (2 if side > 0 else 0), BUMPERS.size())
+			var color_index := 0 if coastal else posmod(roundi(start) + i + (2 if side > 0 else 0), BUMPERS.size())
 			var at := Vector3(side * (width / 2 + 0.37), 0.64, -length / 2 + (i + 0.5) * span)
 			rail_positions[color_index].append(at)
-			if i % 3 == 1:
+			if i % (5 if coastal else 3) == 1:
 				topper_positions[color_index].append(at + Vector3.UP * 0.59)
 	var rail_mesh := RoundedBlock.make(Vector3(0.78, 0.90, span + 0.025))
 	var topper_mesh := RoundedBlock.make(Vector3(0.59, 0.48, 0.66))
 	for i in BUMPERS.size():
-		var tint: Color = BUMPERS[i]
+		var tint: Color = Color("#566471") if coastal else BUMPERS[i]
 		add_track_instances(slab, rail_mesh, tint, rail_positions[i])
-		add_track_instances(slab, topper_mesh, tint.darkened(0.10), topper_positions[i])
+		add_track_instances(slab, topper_mesh, Color("#c2995d") if coastal else tint.darkened(0.10), topper_positions[i])
 	var marks := PackedVector3Array()
 	for i in range(1, ceili(length / 3)):
 		marks.append(Vector3(0, 0.28, length / 2 - i * 3))
@@ -791,7 +853,7 @@ func moving_box(at: Vector3, size: Vector3, color: Color) -> AnimatableBody3D:
 	var body := AnimatableBody3D.new()
 	body.position = at
 	add_child(body)
-	toy_block(body, size, color, true)
+	toy_block(body, size, Color("#b96e4c") if coastal and color == DANGER else color, true)
 	if color == DANGER:
 		stripe_hazard(body, size)
 	else:
@@ -888,6 +950,8 @@ func peg_rows(distance: float, rows: int, y: float, rng: RandomNumberGenerator) 
 			var part := MeshInstance3D.new()
 			part.mesh = geometry
 			var finish_color: Color = BUMPERS[rng.randi_range(0, BUMPERS.size() - 1)]
+			if coastal:
+				finish_color = Color("#bc9258") if lane < 0 else Color("#637e8d")
 			part.material_override = make_material(finish_color, false)
 			body.add_child(part)
 			var hit := CollisionShape3D.new()
@@ -962,7 +1026,7 @@ func make_sky(stage: int) -> Sky:
 	material.set_shader_parameter("horizon", HORIZON[stage])
 	material.set_shader_parameter("nadir", SKY_TOP[stage].darkened(0.56))
 	material.set_shader_parameter("cloud_tint", Color("#fff8f1"))
-	material.set_shader_parameter("night", 0.15 if stage == 2 else 0.0)
+	material.set_shader_parameter("night", 0.36 if coastal else (0.15 if stage == 2 else 0.0))
 	var sky := Sky.new()
 	sky.sky_material = material
 	sky.radiance_size = Sky.RADIANCE_SIZE_32

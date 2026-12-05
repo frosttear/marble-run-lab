@@ -23,6 +23,11 @@ void fragment() {
 		smoothstep(0.475 - aa.y, 0.485 + aa.y, edge.y));
 	float panel = fract(sin(dot(floor(tile), vec2(12.9898, 78.233))) * 437.58);
 	float surface = 0.89 + panel * 0.085;
+	if (surface_kind == 6) {
+		float grain = sin(world_point.z * 13.1 + sin(world_point.x * 6.7)) *
+			sin(world_point.x * 17.8 - world_point.z * 2.6);
+		surface += grain * 0.037;
+	}
 	if (surface_kind == 3) {
 		surface += sin(world_point.z * 52.0 + sin(world_point.x * 2.4)) * 0.025;
 	}

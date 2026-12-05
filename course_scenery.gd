@@ -19,6 +19,10 @@ func build(stage: int, run_seed: int) -> void:
 	rng.seed = hash([run_seed, stage, "scenery"])
 	for i in range(4):
 		rock_meshes.append(make_landform(false))
+	if stage == 6:
+		build_coast()
+		batch_static_props()
+		return
 	shard_mesh = make_landform(true)
 	branch_mesh.radial_segments = 7
 	branch_mesh.top_radius = 0.32
@@ -70,14 +74,30 @@ func build(stage: int, run_seed: int) -> void:
 				5:
 					shape(rock_meshes[i % rock_meshes.size()], far, Vector3(8, 11, 9), "#a6c3df")
 					shape(rounded, near, Vector3(3.2, 1.15, 2.8), "#eef6ff")
-				6:
-					shape(rock_meshes[i % rock_meshes.size()], near, Vector3(3.8, 4.5, 4.6), "#718691")
-					shape(rounded, far + Vector3.DOWN * 1.1, Vector3(8, 0.4, 2.7), "#72adbf")
+
 	if stage == 2:
 		var halo := shape(wheel, Vector3(2, 4.6, -64), Vector3.ONE * 10, "#ffbb91", true)
 		halo.rotation.x = PI / 2.0
 		halo.rotation.z = 0.27
 	batch_static_props()
+
+
+func build_coast() -> void:
+	var slate := ["#3a495b", "#596574", "#4a5967"]
+	for i in range(8):
+		var z := -i * 15.5
+		var cliff := shape(rock_meshes[i % 4], Vector3(-34 + rng.randf_range(-3, 2), -3.1, z),
+			Vector3(19.0, rng.randf_range(14.0, 22.0), 23.0), slate[i % slate.size()])
+		cliff.rotation.y = rng.randf_range(-0.21, 0.22)
+		var reef := shape(rock_meshes[(i + 1) % 4], Vector3(21.5 + rng.randf_range(2, 11), -2.5, z - 7),
+			Vector3(7.5, rng.randf_range(2.2, 6.8), 10.2), slate[(i + 1) % slate.size()])
+		reef.rotation.y = rng.randf_range(-0.8, 0.8)
+		shape(rock_meshes[(i + 2) % 4], reef.position + Vector3(5.2, 0, 3.8),
+			Vector3(4.5, 2.2, 4.0), "#738189")
+	# Fixed harbor lights mark the shoreline without adding real-time lights.
+	for z: float in [-10, -43, -77, -103]:
+		shape(cube, Vector3(6.1, -0.7, z), Vector3(0.18, 2.4, 0.18), "#374353")
+		shape(cube, Vector3(6.1, 0.59, z), Vector3(0.28, 0.28, 0.23), "#ffd795", true)
 
 
 func batch_static_props() -> void:
