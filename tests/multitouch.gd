@@ -18,6 +18,16 @@ func check_controls() -> void:
 		fail("detected touch device still displays keyboard shortcut hints")
 		return
 	game.begin_adventure_stage()
+	await wait_steps(2)
+	if not game.ball.freeze or game.start_number.text != "3" or game.start_hint.text != "向前拖动摇杆加速":
+		fail("missing mobile countdown or movement hint")
+		return
+	while game.grid_time > 0.0:
+		await physics_frame
+	await wait_steps(2)
+	if game.ball.freeze or game.stage_time != 0.0 or game.start_number.text != "开始！":
+		fail("start did not release the player or started the solo clock too early")
+		return
 	await wait_steps(20)
 	var touch = game.touch
 	var stick: Vector2 = touch.stick_center()

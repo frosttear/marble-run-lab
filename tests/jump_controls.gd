@@ -20,6 +20,8 @@ func setup() -> void:
 
 
 func step() -> void:
+	if game.grid_time > 0.0:
+		return
 	tick += 1
 	if tick == 20:
 		game.touch.hop_requested = true

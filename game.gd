@@ -19,6 +19,8 @@ const ADVENTURE_LIMITS := [115.0, 0.0, 100.0, 105.0, 0.0, 105.0, 100.0]
 const FINAL_STAGE := 6
 const GARDEN_RECORD := "user://garden_spring_time_trial.cfg"
 const GARDEN_TRIAL_SEED := 2718
+const START_COUNTDOWN := 3.0
+const START_MESSAGE_TIME := 1.6
 const RADIUS := 0.42
 const JUMP_SPEED := 5.85
 const JUMP_BUFFER := 0.15
@@ -35,6 +37,10 @@ var adventure_failed := false
 var upgrade_pending := false
 var race_difficulty := 0
 var grid_time := 0.0
+var start_message_time := 0.0
+var start_prompt: CenterContainer
+var start_number: Label
+var start_hint: Label
 var race_finishers := 0
 var player_place := 0
 var opponents: Array[RaceOpponent] = []
@@ -146,6 +152,8 @@ func load_stage() -> void:
 	adventure_intro = false
 	adventure_failed = false
 	grid_time = 0.0
+	start_message_time = 0.0
+	start_prompt.hide()
 	if is_instance_valid(course):
 		remove_child(course)
 		course.queue_free()
@@ -195,6 +203,8 @@ func load_stage() -> void:
 			show_upgrade_picker()
 		else:
 			show_adventure_intro()
+	else:
+		begin_countdown()
 	print("GLASSLINE start stage=%d seed=%d trial=%s race=%s" % [stage + 1, GARDEN_TRIAL_SEED if solo_trial or racing else run_seed, solo_trial, racing])
 
 
@@ -229,13 +239,17 @@ func make_ball() -> RigidBody3D:
 func _physics_process(delta: float) -> void:
 	if not active:
 		return
-	if not opponents.is_empty() and grid_time > 0.0:
+	if grid_time > 0.0:
 		grid_time = maxf(0.0, grid_time - delta)
 		if grid_time == 0.0:
-			for racer in race_racers:
-				racer.freeze = false
-			clock_running = true
+			ball.freeze = false
+			for opponent in opponents:
+				opponent.freeze = false
+			touch.take_hop()
+			clock_running = not opponents.is_empty()
+			start_message_time = START_MESSAGE_TIME
 		return
+	start_message_time = maxf(0.0, start_message_time - delta)
 	course.advance(delta)
 	for opponent in opponents:
 		opponent.drive(course, delta, stage_time, race_difficulty, race_racers)
@@ -358,6 +372,10 @@ func _process(delta: float) -> void:
 			var caption: String = button.get_meta("desktop_caption", button.text)
 			button.text = caption if show_shortcuts else caption.get_slice("  ·  ", 0)
 	quick_actions.visible = active and grid_time <= 0.0
+	start_prompt.visible = active and (grid_time > 0.0 or start_message_time > 0.0)
+	if start_prompt.visible:
+		start_number.text = str(ceili(grid_time)) if grid_time > 0.0 else "开始！"
+		start_hint.text = "向前拖动摇杆加速" if touch.touch_device else "按方向键加速"
 
 	var elapsed := completed_time() if not active else completed_time() + stage_time
 	stats.text = "本关 %s     总计 %s" % [time_text(stage_time), time_text(elapsed)]
@@ -367,7 +385,7 @@ func _process(delta: float) -> void:
 	if not opponents.is_empty():
 		stats.text = "用时 %s" % time_text(stage_time)
 		var difficulty := "目标第一" if is_adventure() else ("轻松" if race_difficulty == 0 else "挑战")
-		race_label.text = "%s    %d" % ["准备出发", ceili(grid_time)] if grid_time > 0.0 else "%s    第 %d / %d 名" % [
+		race_label.text = "%s    第 %d / %d 名" % [
 			difficulty, race_place(), race_racers.size()]
 	elif solo_trial:
 		stats.text = "用时 %s     最佳 %s" % [time_text(stage_time), time_text(best_trial) if best_trial > 0 else "—"]
@@ -544,10 +562,14 @@ func begin_adventure_stage() -> void:
 	adventure_intro = false
 	active = true
 	overlay.hide()
-	touch.prepare(true)
-	if opponents.is_empty():
-		ball.freeze = false
+	begin_countdown()
 	save_adventure()
+
+
+func begin_countdown() -> void:
+	grid_time = START_COUNTDOWN
+	ball.freeze = true
+	touch.prepare(true)
 
 
 func retry_adventure_stage() -> void:
@@ -607,7 +629,6 @@ func resume_adventure() -> void:
 
 
 func set_starting_grid() -> void:
-	grid_time = 3.0
 	ball.collision_mask = 3
 	ball.freeze = true
 	race_racers.append(ball)
@@ -878,6 +899,24 @@ func create_hud() -> void:
 	quick_actions.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	quick_actions.offset_top = 26
 	quick_actions.hide()
+	start_prompt = CenterContainer.new()
+	hud.add_child(start_prompt)
+	start_prompt.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	start_prompt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var start_card := PanelContainer.new()
+	start_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	start_card.add_theme_stylebox_override("panel", panel_style(Color("#163149eb"), 24, 22))
+	start_prompt.add_child(start_card)
+	var start_copy := VBoxContainer.new()
+	start_copy.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	start_card.add_child(start_copy)
+	start_number = label(start_copy, "3", 124, Color("#ffd18a"))
+	start_number.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	start_number.add_theme_constant_override("outline_size", 0)
+	start_hint = label(start_copy, "", 36, Color.WHITE)
+	start_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	start_hint.add_theme_constant_override("outline_size", 0)
+	start_prompt.hide()
 	overlay = CenterContainer.new()
 	hud.add_child(overlay)
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -913,6 +952,8 @@ func telemetry_card(parent: HBoxContainer, caption: String, background: Color, i
 func resize_hud() -> void:
 	var dimensions := get_viewport().get_visible_rect().size
 	var portrait := dimensions.y > dimensions.x
+	start_number.add_theme_font_size_override("font_size", 142 if portrait else 110)
+	start_hint.add_theme_font_size_override("font_size", 46 if portrait else 32)
 	wordmark.add_theme_font_size_override("font_size", 47 if portrait else 29)
 	title.add_theme_font_size_override("font_size", 51 if portrait else 35)
 	subtitle.add_theme_font_size_override("font_size", 36 if portrait else 17)
