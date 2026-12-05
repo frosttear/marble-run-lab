@@ -6,6 +6,9 @@ const RaceOpponent := preload("res://race_opponent.gd")
 const CatModel := preload("res://cat_model.gd")
 const UI_FONT := preload("res://art/PlaygroundSansSC.otf")
 const MENU_FONT := preload("res://art/ZCOOLKuaiLe-Menu.ttf")
+const MenuLogo := preload("res://menu_logo.gd")
+const MENU_LANDSCAPE := preload("res://art/menu-cover.webp")
+const MENU_PORTRAIT := preload("res://art/menu-cover-portrait.webp")
 const ADVENTURE_SAVE := "user://yangyang_adventure.cfg"
 const ADVENTURE_STORIES := [
 	"羊羊午睡醒来，发现铃铛被风吹出了院子。\n花盆边有一串脚印，通向积木花园。",
@@ -43,8 +46,7 @@ var branch_cleared := false
 var bonus_label: Label
 var pause_button: Button
 var menu_art: TextureRect
-var menu_title: CenterContainer
-var title_letters: HBoxContainer
+var menu_title: Control
 var main_menu_open := false
 var game_paused := false
 var paused_velocities: Dictionary = {}
@@ -932,10 +934,15 @@ func show_main_menu() -> void:
 	show_panel("", "")
 	menu_art.show()
 	menu_title.show()
-	add_choice("继续探险  ·  回车", resume_adventure)
-	add_choice("新开探险  ·  N", new_run.bind(true))
-	add_choice("动物竞速  ·  C", open_race_picker)
-	add_choice("单图计时  ·  T", open_trial_picker)
+	var actions := GridContainer.new()
+	actions.columns = 2
+	actions.add_theme_constant_override("h_separation", 12)
+	actions.add_theme_constant_override("v_separation", 10)
+	choices.add_child(actions)
+	add_choice("继续探险  ·  回车", resume_adventure, actions)
+	add_choice("新开探险  ·  N", new_run.bind(true), actions)
+	add_choice("动物竞速  ·  C", open_race_picker, actions)
+	add_choice("单图计时  ·  T", open_trial_picker, actions)
 
 
 func toggle_pause() -> void:
@@ -1128,25 +1135,11 @@ func create_hud() -> void:
 	menu_art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	menu_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	menu_art.modulate = Color("#b7b2bc")
-	if ResourceLoader.exists("res://art/menu-cover.webp"):
-		menu_art.texture = load("res://art/menu-cover.webp")
+	menu_art.texture = MENU_LANDSCAPE
 	menu_art.hide()
-	menu_title = CenterContainer.new()
+	menu_title = MenuLogo.new()
 	hud.add_child(menu_title)
-	menu_title.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	menu_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	title_letters = HBoxContainer.new()
-	title_letters.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	title_letters.add_theme_constant_override("separation", -3)
-	menu_title.add_child(title_letters)
-	for word in ["羊羊", "大", "闯关"]:
-		var tint := Color("#ffdc8a") if word == "羊羊" else (Color("#ffd0ab") if word == "大" else Color("#e3f7e0"))
-		var letter := label(title_letters, word, 92, tint)
-		letter.add_theme_font_override("font", MENU_FONT)
-		letter.add_theme_color_override("font_outline_color", Color("#513750"))
-		letter.add_theme_constant_override("outline_size", 12)
-		letter.add_theme_color_override("font_shadow_color", Color("#312038d9"))
-		letter.add_theme_constant_override("shadow_offset_y", 8)
+	menu_title.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	menu_title.hide()
 	overlay = CenterContainer.new()
 	hud.add_child(overlay)
@@ -1184,11 +1177,12 @@ func telemetry_card(parent: HBoxContainer, caption: String, background: Color, i
 func resize_hud() -> void:
 	var dimensions := get_viewport().get_visible_rect().size
 	var portrait := dimensions.y > dimensions.x
-	overlay.offset_top = dimensions.y * 0.26 if main_menu_open else 0.0
-	menu_title.offset_top = dimensions.y * (0.07 if portrait else 0.045)
-	menu_title.offset_bottom = dimensions.y * (0.21 if portrait else 0.23)
-	for letter: Label in title_letters.get_children():
-		letter.add_theme_font_size_override("font_size", 148 if portrait else 96)
+	menu_art.texture = MENU_PORTRAIT if portrait else MENU_LANDSCAPE
+	overlay.offset_top = dimensions.y * 0.52 if main_menu_open else 0.0
+	menu_title.offset_top = dimensions.y * (0.47 if portrait else 0.425)
+	menu_title.offset_bottom = dimensions.y * (0.68 if portrait else 0.62)
+	menu_title.offset_left = dimensions.x * (0.08 if portrait else 0.20)
+	menu_title.offset_right = -menu_title.offset_left
 	start_number.add_theme_font_size_override("font_size", 142 if portrait else 110)
 	start_hint.add_theme_font_size_override("font_size", 46 if portrait else 32)
 	wordmark.add_theme_font_size_override("font_size", 47 if portrait else 29)
@@ -1235,7 +1229,8 @@ func panel_style(color: Color, radius: int, padding: float) -> StyleBoxFlat:
 
 
 func show_panel(heading: String, detail: String) -> void:
-	overlay.offset_top = get_viewport().get_visible_rect().size.y * 0.26 if main_menu_open else 0.0
+	result_panel.add_theme_stylebox_override("panel", panel_style(Color.TRANSPARENT if main_menu_open else Color("#f6eee5"), 16, 27))
+	overlay.offset_top = get_viewport().get_visible_rect().size.y * 0.52 if main_menu_open else 0.0
 	for child in choices.get_children():
 		choices.remove_child(child)
 		child.queue_free()
@@ -1255,11 +1250,11 @@ func add_choice(text: String, callback: Callable, container: Container = null) -
 	button.text = text.get_slice("  ·  ", 0) if touch.touch_device else text
 	var dimensions := get_viewport().get_visible_rect().size
 	var portrait := dimensions.y > dimensions.x
-	button.custom_minimum_size.y = 144 if portrait else 76
+	button.custom_minimum_size.y = (130 if portrait else 66) if main_menu_open else (144 if portrait else 76)
 	button.add_theme_font_size_override("font_size", 40 if portrait else 25)
 	if main_menu_open or race_picker or game_paused:
 		button.add_theme_font_override("font", MENU_FONT)
-	button.add_theme_stylebox_override("normal", panel_style(Color("#263d56"), 7, 6))
+	button.add_theme_stylebox_override("normal", panel_style(Color("#53394e") if main_menu_open else Color("#263d56"), 13, 8))
 	button.add_theme_stylebox_override("hover", panel_style(Color("#39536d"), 7, 6))
 	button.add_theme_stylebox_override("pressed", panel_style(Color("#477089"), 7, 6))
 	button.pressed.connect(callback)
