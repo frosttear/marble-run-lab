@@ -30,16 +30,23 @@ fi
 "$GODOT_BIN" --headless --path . --export-release Web "$scratch/index.html"
 test -s "$scratch/index.wasm"
 test -s "$scratch/index.pck"
-gzip -9nc "$scratch/index.wasm" > "$scratch/index.wasm.bin"
+wasm_hash=$(sha256sum "$scratch/index.wasm" | cut -d ' ' -f 1)
+wasm_asset="engine/$wasm_hash.wasm.bin"
+mkdir -p "$scratch/engine" build/edgeone/engine
+gzip -9nc "$scratch/index.wasm" > "$scratch/$wasm_asset"
 rm "$scratch/index.wasm"
-cp web/edgeone-wasm.js "$scratch/edgeone-wasm.js"
-sed -i '/<script src="index.js"><\/script>/i\  <script src="edgeone-wasm.js"></script>' "$scratch/index.html"
+cp web/edgeone-wasm.js edgeone.json "$scratch/"
+sed -i '/<script src="index.js"><\/script>/i\  <script src="edgeone-wasm.js" data-wasm="__WASM_ASSET__"></script>' "$scratch/index.html"
+sed -i "s|__WASM_ASSET__|$wasm_asset|" "$scratch/index.html"
+grep -Fq "data-wasm=\"$wasm_asset\"" "$scratch/index.html"
 
-mkdir -p build/edgeone
-for file in "$scratch"/index.* "$scratch"/edgeone-wasm.js; do
+for file in "$scratch"/index.* "$scratch"/edgeone{.json,-wasm.js} "$scratch/$wasm_asset"; do
   if [[ $(wc -c < "$file") -ge 25000000 ]]; then
     echo "EdgeOne file limit exceeded: $file" >&2
     exit 1
   fi
-  cp "$file" build/edgeone/
 done
+find build/edgeone/engine -maxdepth 1 -type f -name '*.wasm.bin' -delete
+rm -f build/edgeone/index.wasm.bin
+cp "$scratch"/index.* "$scratch"/edgeone{.json,-wasm.js} build/edgeone/
+cp "$scratch/$wasm_asset" "build/edgeone/$wasm_asset"

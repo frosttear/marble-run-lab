@@ -29,6 +29,7 @@ const FINISH = Color("#fff3a2")
 var garden: Garden
 var accent: Color
 var finish: Area3D
+var sun: DirectionalLight3D
 var boosts: Array[Area3D] = []
 var goal_distance: float
 var workshop := false
@@ -840,12 +841,12 @@ func box(parent: Node3D, size: Vector3, color: Color, solid := true, luminous :=
 
 
 func platform_lights(stage: int) -> void:
-	var key := DirectionalLight3D.new()
-	key.rotation_degrees = Vector3(-52, -28, 0)
-	key.light_color = KEY_COLORS[stage]
-	key.light_energy = 0.76
-	key.shadow_enabled = true
-	add_child(key)
+	sun = DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-52, -28, 0)
+	sun.light_color = KEY_COLORS[stage]
+	sun.light_energy = 0.76
+	sun.shadow_enabled = true
+	add_child(sun)
 	var fill := DirectionalLight3D.new()
 	fill.rotation_degrees = Vector3(-34, 148, 0)
 	fill.light_color = accent

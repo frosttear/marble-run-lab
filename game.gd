@@ -64,6 +64,9 @@ var contact_ring := TorusMesh.new()
 var ring_material := StandardMaterial3D.new()
 var touch: TouchControls
 var footer: Label
+var quality_button: Button
+var quality_preference := -1
+const DISPLAY_SETTINGS := "user://display_settings.cfg"
 var quick_actions: HBoxContainer
 var hud_top: VBoxContainer
 var wordmark: Label
@@ -120,6 +123,9 @@ func _ready() -> void:
 	contact_ring.ring_segments = 5
 	ring_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	ring_material.albedo_color = Color("#f2d991")
+	var display := ConfigFile.new()
+	if display.load(DISPLAY_SETTINGS) == OK:
+		quality_preference = clampi(int(display.get_value("display", "economy", -1)), -1, 1)
 	create_hud()
 	var seed_override := false
 	for arg in OS.get_cmdline_user_args():
@@ -205,6 +211,7 @@ func load_stage() -> void:
 			show_adventure_intro()
 	else:
 		begin_countdown()
+	update_render_budget()
 	print("GLASSLINE start stage=%d seed=%d trial=%s race=%s" % [stage + 1, GARDEN_TRIAL_SEED if solo_trial or racing else run_seed, solo_trial, racing])
 
 
@@ -371,6 +378,7 @@ func _process(delta: float) -> void:
 		for button: Button in choices.find_children("*", "Button", true, false):
 			var caption: String = button.get_meta("desktop_caption", button.text)
 			button.text = caption if show_shortcuts else caption.get_slice("  ·  ", 0)
+	update_render_budget()
 	quick_actions.visible = active and grid_time <= 0.0
 	start_prompt.visible = active and (grid_time > 0.0 or start_message_time > 0.0)
 	if start_prompt.visible:
@@ -843,6 +851,34 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				pick_upgrade(event.physical_keycode - KEY_1)
 
 
+func economy_enabled() -> bool:
+	return touch.touch_device if quality_preference < 0 else quality_preference == 1
+
+
+func toggle_graphics_quality() -> void:
+	quality_preference = int(not economy_enabled())
+	var display := ConfigFile.new()
+	display.set_value("display", "economy", quality_preference)
+	display.save(DISPLAY_SETTINGS)
+	update_render_budget()
+
+
+func update_render_budget() -> void:
+	var economy := economy_enabled()
+	var frame_limit := (30 if economy else 60) if active else 15
+	if Engine.max_fps != frame_limit:
+		Engine.max_fps = frame_limit
+	var viewport := get_viewport()
+	var render_scale := 0.70 if economy else 1.0
+	if not is_equal_approx(viewport.scaling_3d_scale, render_scale):
+		viewport.scaling_3d_scale = render_scale
+	if course.sun.shadow_enabled == economy:
+		course.sun.shadow_enabled = not economy
+	var caption := "画质：省电" if economy else "画质：流畅"
+	if quality_button.text != caption:
+		quality_button.text = caption
+
+
 func create_hud() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
@@ -876,6 +912,13 @@ func create_hud() -> void:
 	top.add_child(telemetry)
 	speed_value = telemetry_card(telemetry, "速度 · 公里/时", Color("#19364b"), Color("#ffffff"))
 	snack_value = telemetry_card(telemetry, "零食 · 加速", Color("#234638"), Color("#c3f5b7"))
+	quality_button = Button.new()
+	quality_button.focus_mode = Control.FOCUS_NONE
+	quality_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	quality_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	quality_button.add_theme_stylebox_override("normal", panel_style(Color("#263d56"), 12, 12))
+	quality_button.pressed.connect(toggle_graphics_quality)
+	telemetry.add_child(quality_button)
 	lab = label(top, "", 15, Color("#a9edff"))
 	lab.hide()
 	footer = label(hud, "方向键 / WASD 移动    Shift 刹车    空格 跳跃    T 单图计时    C 动物竞速    N 新开一局", 17)
@@ -919,6 +962,7 @@ func create_hud() -> void:
 	start_prompt.hide()
 	overlay = CenterContainer.new()
 	hud.add_child(overlay)
+	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	result_panel = PanelContainer.new()
 	var panel := result_panel
@@ -962,6 +1006,8 @@ func resize_hud() -> void:
 	stats.add_theme_font_size_override("font_size", 35 if portrait else 22)
 	speed_value.add_theme_font_size_override("font_size", 70 if portrait else 46)
 	snack_value.add_theme_font_size_override("font_size", 40 if portrait else 26)
+	quality_button.add_theme_font_size_override("font_size", 32 if portrait else 20)
+	quality_button.custom_minimum_size.y = 116 if portrait else 46
 	sector_label.add_theme_font_size_override("font_size", 32 if portrait else 18)
 	race_label.add_theme_font_size_override("font_size", 39 if portrait else 25)
 	result_panel.custom_minimum_size.x = 880 if portrait else 470

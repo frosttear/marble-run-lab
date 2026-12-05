@@ -17,6 +17,9 @@ func check_controls() -> void:
 	if game.footer.visible or game.choices.get_child(2).text != "出发":
 		fail("detected touch device still displays keyboard shortcut hints")
 		return
+	if Engine.max_fps != 15 or game.course.sun.shadow_enabled or not is_equal_approx(root.scaling_3d_scale, 0.70):
+		fail("mobile economy defaults or menu frame limit")
+		return
 	game.begin_adventure_stage()
 	await wait_steps(2)
 	if not game.ball.freeze or game.start_number.text != "3" or game.start_hint.text != "向前拖动摇杆加速":
@@ -28,6 +31,14 @@ func check_controls() -> void:
 	if game.ball.freeze or game.stage_time != 0.0 or game.start_number.text != "开始！":
 		fail("start did not release the player or started the solo clock too early")
 		return
+	if Engine.max_fps != 30 or Engine.physics_ticks_per_second != 120:
+		fail("economy should cap rendering without changing physics")
+		return
+	game.toggle_graphics_quality()
+	if Engine.max_fps != 60 or not game.course.sun.shadow_enabled or not is_equal_approx(root.scaling_3d_scale, 1.0):
+		fail("switching to smooth mode did not restore rendering quality")
+		return
+	game.toggle_graphics_quality()
 	await wait_steps(20)
 	var touch = game.touch
 	var stick: Vector2 = touch.stick_center()

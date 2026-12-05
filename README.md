@@ -73,6 +73,8 @@ godot --headless --path . --fixed-fps 120 --script tests/multitouch.gd
 
 请使用支持 WebGL 2 的浏览器。手机上拖动左侧摇杆滚动，按住「刹车」制动，点「跳跃」起跳。触控支持同时操作摇杆和动作键，过关后直接点选升级。桌面点击游戏画面后使用键盘。推送到 `main` 会触发 GitHub Actions，使用 Godot 4.6.1 单线程 Web 模板重新导出并部署。
 
+触屏端默认使用省电画质，比赛上限 30 帧，3D 以 70% 分辨率渲染并关闭实时阴影。点速度表旁的「画质」按钮可换到 60 帧流畅档。菜单和结算界面上限为 15 帧，物理模拟仍为 120 Hz。
+
 本地验证 Web 导出时，安装同版本的导出模板，然后执行：
 
 ```sh
@@ -85,6 +87,6 @@ python3 -m http.server 8000 --directory build/web
 
 ### EdgeOne Pages 免费版
 
-导入本仓库时选择自定义框架，根目录填 `./`，安装命令填 `true`，构建命令填 `bash scripts/build-edgeone.sh`，输出目录填 `build/edgeone`。脚本默认使用 Godot 4.6.1，环境变量可以留空。它会压缩 WASM，再由浏览器解压，以满足托管的单文件大小限制。
+导入本仓库时选择自定义框架，根目录填 `./`，安装命令填 `true`，构建命令填 `bash scripts/build-edgeone.sh`，输出目录填 `build/edgeone`。脚本默认使用 Godot 4.6.1，环境变量可以留空。它会压缩 WASM，再由浏览器解压，以满足托管的单文件大小限制。压缩引擎文件以内容哈希命名，并在 EdgeOne 上启用长缓存。游戏更新后，引擎内容相同便可复用缓存。
 
 也可以在本地运行同一脚本，使用 EdgeOne 的直接上传功能发布 `build/edgeone`。确保部署根目录包含 `index.html`。
