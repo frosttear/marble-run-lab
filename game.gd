@@ -27,6 +27,7 @@ const GARDEN_TRIAL_SEED := 2718
 const START_COUNTDOWN := 3.0
 const START_MESSAGE_TIME := 1.6
 const RADIUS := 0.42
+const YANGYANG_COLOR := Color("#ffde99")
 const JUMP_SPEED := 5.85
 const AIR_DRAG := 0.55
 const AIR_DRIVE_FACTOR := 0.22
@@ -73,6 +74,10 @@ var upgrades: Array[int] = [0, 0, 0]
 var course: Course
 var ball: RigidBody3D
 var cat_visual: Node3D
+var player_visual_rest_scale := 1.0
+var player_racer_name := "羊羊"
+var player_marker_color := YANGYANG_COLOR
+var selected_race_slot := -1
 var jump_pending := 0.0
 var ground_grace := 0.0
 var takeoff_lock := 0.0
@@ -186,6 +191,9 @@ func load_stage() -> void:
 	player_place = 0
 	race_picker = false
 	race_lineup_open = false
+	selected_race_slot = -1
+	player_racer_name = "羊羊"
+	player_marker_color = YANGYANG_COLOR
 	adventure_intro = false
 	adventure_failed = false
 	grid_time = 0.0
@@ -270,6 +278,7 @@ func make_ball() -> RigidBody3D:
 	body.max_contacts_reported = 6
 	body.body_entered.connect(on_player_contact)
 	cat_visual = cat
+	player_visual_rest_scale = cat.scale.x
 	add_child(body)
 	return body
 
@@ -398,7 +407,7 @@ func pulse_jump(size: float, landed: bool) -> void:
 	var tween := ring.create_tween()
 	tween.tween_property(ring, "scale", Vector3(size * 3.2, 0.04, size * 3.2), 0.25)
 	tween.tween_callback(ring.queue_free)
-	var base := RADIUS * 1.05
+	var base := player_visual_rest_scale
 	# The mesh briefly squashes or stretches while its spherical collider stays fixed.
 	var stretch := 0.78 if landed else 1.17
 	cat_visual.scale = Vector3(1.0 / sqrt(stretch), stretch, 1.0 / sqrt(stretch)) * base
@@ -441,7 +450,7 @@ func _process(delta: float) -> void:
 	snack_value.text = "%d/10  ·  +%d%%" % [snack_count, snack_count]
 	if not opponents.is_empty():
 		race_label.text = "第 %d / %d 名%s" % [
-			race_place(), race_racers.size(), "  ·  目标第一" if is_adventure() else ""]
+			race_place(), race_racers.size(), "  ·  目标第一" if is_adventure() else "  ·  " + player_racer_name]
 	elif solo_trial:
 		race_label.text = "最佳 %s" % time_text(best_trial) if best_trial > 0 else ""
 	else:
@@ -470,7 +479,7 @@ func draw_progress_markers() -> void:
 		progress.draw_circle(marker, radius * 0.50, rival.marker_color, true, -1.0, true)
 	var player := Vector2(inset + progress.value * bar_width, middle)
 	progress.draw_circle(player, radius + 2.0, Color("#152a3c"), true, -1.0, true)
-	progress.draw_circle(player, radius, Color("#ffde99"), true, -1.0, true)
+	progress.draw_circle(player, radius, player_marker_color, true, -1.0, true)
 
 
 func update_camera(weight: float) -> void:
@@ -576,8 +585,9 @@ func on_finish(body: Node3D) -> void:
 func finish_stage() -> void:
 	touch.prepare(false)
 	ball.freeze = true
-	for opponent in opponents:
-		opponent.freeze = true
+	if not racing:
+		for opponent in opponents:
+			opponent.freeze = true
 	if is_adventure():
 		var qualified: bool = player_place == 1 if adventure_is_race() else stage_time <= ADVENTURE_LIMITS[stage]
 		if not qualified:
@@ -760,7 +770,7 @@ func set_starting_grid() -> void:
 	colors.shuffle()
 	colors.push_front(Color("#edf1f7"))
 	colors.push_front(Color("#ef965e"))
-	var introductions := ["大姨家的狗狗", "菜菜家的银渐层猫", "喜欢蹦蹦跳的兔子", "过弯很稳的小熊",
+	var introductions := ["大姨家的狗狗", "菜菜家的长毛高地猫", "喜欢蹦蹦跳的兔子", "过弯很稳的小熊",
 		"爱找近路的狐狸", "跑一路吃一路的熊猫", "最爱钻小缝的小鼠"]
 	var grid := [Vector2(-1.65, 0), Vector2(1.65, 0), Vector2(-2.6, 1.55),
 		Vector2(-1.3, 1.55), Vector2(0, 1.55), Vector2(1.3, 1.55), Vector2(2.6, 1.55)]
@@ -795,7 +805,10 @@ func race_place() -> int:
 
 
 func finish_race() -> void:
+	var projected: Dictionary[RaceOpponent, float] = {}
 	for opponent in opponents:
+		if opponent.finish_order == 0:
+			projected[opponent] = opponent.projected_finish_time(course, stage_time, race_difficulty)
 		opponent.freeze = true
 	var sorted := opponents.duplicate()
 	sorted.sort_custom(func(a: RaceOpponent, b: RaceOpponent) -> bool:
@@ -803,27 +816,96 @@ func finish_race() -> void:
 			if a.finish_order == 0 or b.finish_order == 0:
 				return a.finish_order > b.finish_order
 			return a.finish_order < b.finish_order
-		if a.passed_splits != b.passed_splits:
-			return a.passed_splits > b.passed_splits
-		return a.position.z < b.position.z)
+		if a.finish_order == 0 and projected[a] != projected[b]:
+			return projected[a] < projected[b]
+		return a.get_index() < b.get_index())
 	show_panel("第 %d 名    %s" % [player_place, time_text(stage_time)], Course.TITLES[stage] + " · 完赛榜")
 	var portrait := get_viewport().get_visible_rect().size.y > get_viewport().get_visible_rect().size.x
-	var detail_size := 31 if portrait else 20
+	var podium := HBoxContainer.new()
+	podium.add_theme_constant_override("separation", 9)
+	choices.add_child(podium)
 	var standings := GridContainer.new()
 	standings.columns = 2
-	standings.add_theme_constant_override("h_separation", 16)
+	standings.add_theme_constant_override("h_separation", 9)
+	standings.add_theme_constant_override("v_separation", 5)
 	choices.add_child(standings)
-	for i in range(race_racers.size()):
-		if i + 1 == player_place:
-			label(standings, "%d    羊羊    %s" % [i + 1, time_text(stage_time)], detail_size)
-			continue
-		var opponent: RaceOpponent = sorted[i if i + 1 < player_place else i - 1]
-		if opponent.finish_order == 0:
-			label(standings, "—    %s    仍在赛道" % opponent.racer_name, detail_size)
-		else:
-			label(standings, "%d    %s    %s" % [opponent.finish_order, opponent.racer_name, time_text(opponent.finish_time)], detail_size)
+	sorted.insert(player_place - 1, null)
+	var display_order := [2, 1, 3]
+	display_order.append_array(range(4, sorted.size() + 1))
+	for rank in display_order:
+		var opponent: RaceOpponent = sorted[rank - 1]
+		var is_player := opponent == null
+		var racer_name := player_racer_name if is_player else opponent.racer_name
+		var simulated := projected.has(opponent)
+		var result_time := stage_time if is_player else projected.get(opponent, opponent.finish_time) as float
+		var time_display := time_text(result_time) + ("  模拟" if simulated else "")
+		add_finish_entry(podium if rank <= 3 else standings, rank, racer_name, time_display, is_player, portrait)
 	add_choice("再跑一次  ·  R", start_race.bind(stage, race_difficulty))
 	add_choice("选择比赛  ·  C", open_race_picker)
+
+
+func add_finish_entry(parent: Container, rank: int, racer_name: String, time_display: String, is_player: bool, portrait: bool) -> void:
+	var card := PanelContainer.new()
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.size_flags_vertical = Control.SIZE_SHRINK_END
+	var tint := Color("#faf5ed")
+	match rank:
+		1: tint = Color("#ffe4a1")
+		2: tint = Color("#e0e8f3")
+		3: tint = Color("#f3d2bc")
+	var style := panel_style(tint, 12, 7 if rank <= 3 else 4)
+	if is_player:
+		style.set_border_width_all(3)
+		style.border_color = Color("#8059aa")
+	card.add_theme_stylebox_override("panel", style)
+	parent.add_child(card)
+	var name_display := racer_name + " · 你" if is_player else racer_name
+	if rank <= 3:
+		var stack := VBoxContainer.new()
+		stack.add_theme_constant_override("separation", 0)
+		card.add_child(stack)
+		var badge := Control.new()
+		badge.custom_minimum_size.y = (68 if portrait else 45) if rank == 1 else (54 if portrait else 35)
+		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		badge.draw.connect(draw_finish_badge.bind(badge, rank))
+		stack.add_child(badge)
+		label(stack, name_display, 34 if portrait else 22).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label(stack, time_display, 27 if portrait else 16).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	else:
+		var row := HBoxContainer.new()
+		card.add_child(row)
+		var detail_size := 27 if portrait else 16
+		label(row, str(rank), detail_size, Color("#705d84"))
+		label(row, name_display, detail_size).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		label(row, time_display, detail_size)
+
+
+func draw_finish_badge(badge: Control, rank: int) -> void:
+	var center := badge.size * 0.5
+	var unit := badge.size.y * 0.5
+	if rank == 1:
+		var crown := PackedVector2Array([Vector2(-0.88, -0.36), Vector2(-0.41, -0.10), Vector2(0, -0.73),
+			Vector2(0.41, -0.10), Vector2(0.88, -0.36), Vector2(0.66, 0.56), Vector2(-0.66, 0.56)])
+		for i in crown.size():
+			crown[i] = center + crown[i] * unit
+		badge.draw_colored_polygon(crown, Color("#bc761c"))
+		var inner := PackedVector2Array()
+		for point in crown:
+			inner.append(center + (point - center) * 0.79)
+		badge.draw_colored_polygon(inner, Color("#ffce54"))
+		badge.draw_circle(center + Vector2(0, 0.21) * unit, unit * 0.13, Color("#a54e57"), true, -1.0, true)
+		return
+	badge.draw_colored_polygon(PackedVector2Array([center + Vector2(-0.55, -0.89) * unit,
+		center + Vector2(0.55, -0.89) * unit, center + Vector2(0.15, 0.19) * unit,
+		center + Vector2(-0.15, 0.19) * unit]), Color("#765a98"))
+	var medal := center + Vector2(0, 0.25) * unit
+	badge.draw_circle(medal, unit * 0.62, Color("#607793") if rank == 2 else Color("#974c32"), true, -1.0, true)
+	badge.draw_circle(medal, unit * 0.48, Color("#c5d6e7") if rank == 2 else Color("#dc9a6b"), true, -1.0, true)
+	var font_size := roundi(unit * 0.84)
+	var numeral := str(rank)
+	var width := INTERFACE_FONT.get_string_size(numeral, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	badge.draw_string(INTERFACE_FONT, medal + Vector2(-width * 0.5, unit * 0.30), numeral,
+		HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color("#41364a"))
 
 
 func show_course_picker(mode: String, description: String, select_course: Callable) -> void:
@@ -868,20 +950,22 @@ func show_race_lineup() -> void:
 	race_lineup_open = true
 	active = false
 	touch.prepare(false)
-	show_panel(Course.TITLES[stage], "参赛选手")
+	show_panel(Course.TITLES[stage], "选择你的角色")
 	var lineup := GridContainer.new()
 	lineup.columns = 2
 	lineup.add_theme_constant_override("h_separation", 24)
 	lineup.add_theme_constant_override("v_separation", 10)
 	choices.add_child(lineup)
-	add_lineup_entry(lineup, "羊羊", "我们家的小公主", Color("#ffde99"))
-	for opponent in opponents:
-		add_lineup_entry(lineup, opponent.racer_name, opponent.introduction, opponent.marker_color)
+	var roles := ButtonGroup.new()
+	add_lineup_entry(lineup, roles, -1, "羊羊", "我们家的小公主", YANGYANG_COLOR)
+	for i in opponents.size():
+		var opponent := opponents[i]
+		add_lineup_entry(lineup, roles, i, opponent.racer_name, opponent.introduction, opponent.marker_color)
 	add_choice("出发  ·  回车", begin_lineup_race)
 	add_choice("返回选关", open_race_picker)
 
 
-func add_lineup_entry(lineup: GridContainer, racer_name: String, introduction: String, color: Color) -> void:
+func add_lineup_entry(lineup: GridContainer, roles: ButtonGroup, slot: int, racer_name: String, introduction: String, color: Color) -> void:
 	var dimensions := get_viewport().get_visible_rect().size
 	var portrait := dimensions.y > dimensions.x
 	var entry := VBoxContainer.new()
@@ -900,13 +984,37 @@ func add_lineup_entry(lineup: GridContainer, racer_name: String, introduction: S
 	border.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	heading.add_child(border)
 	border.add_child(swatch)
-	label(heading, racer_name, 31 if portrait else 20)
+	var button := Button.new()
+	button.text = racer_name
+	button.toggle_mode = true
+	button.button_group = roles
+	button.button_pressed = selected_race_slot == slot
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.custom_minimum_size.y = 70 if portrait else 36
+	button.add_theme_font_size_override("font_size", 31 if portrait else 20)
+	button.add_theme_stylebox_override("normal", panel_style(Color("#40566e"), 8, 4))
+	var selected_style := panel_style(Color("#5c3976"), 8, 4)
+	button.add_theme_stylebox_override("pressed", selected_style)
+	button.add_theme_stylebox_override("hover_pressed", selected_style)
+	button.pressed.connect(func(): selected_race_slot = slot)
+	heading.add_child(button)
 	label(entry, introduction, 26 if portrait else 16)
 
 
 func begin_lineup_race() -> void:
 	if not race_lineup_open:
 		return
+	if selected_race_slot >= 0:
+		var replacement := opponents[selected_race_slot]
+		player_racer_name = replacement.racer_name
+		player_marker_color = replacement.marker_color
+		var selected_visual := replacement.visual
+		cat_visual.reparent(replacement, false)
+		replacement.visual = cat_visual
+		selected_visual.reparent(ball, false)
+		cat_visual = selected_visual
+		player_visual_rest_scale = selected_visual.scale.x
+		replacement.set_racer_identity("羊羊", YANGYANG_COLOR)
 	race_lineup_open = false
 	active = true
 	overlay.hide()

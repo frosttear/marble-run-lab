@@ -19,12 +19,11 @@ var pace_offset := 0.0
 var racer_name := RACER_NAME
 var introduction := ""
 var marker_color := Color.WHITE
+var visual: Node3D
 
 
 func setup(at: Vector3, font: Font, animal := Animal.DOG,
 		display_name := RACER_NAME, coat_color := Color("#ce793e")) -> void:
-	racer_name = display_name
-	marker_color = coat_color
 	position = at
 	safe = at
 	distance = -at.z
@@ -46,15 +45,21 @@ func setup(at: Vector3, font: Font, animal := Animal.DOG,
 	build_animal(animal, coat_color)
 	number = Label3D.new()
 	number.font = font
-	number.text = racer_name
 	number.font_size = 42
 	number.outline_size = 10
-	number.modulate = marker_color.lerp(Color.WHITE, 0.2)
 	number.outline_modulate = Color("#342e45")
 	number.pixel_size = 0.009
 	number.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	add_child(number)
 	number.top_level = true
+	set_racer_identity(display_name, coat_color)
+
+
+func set_racer_identity(display_name: String, color: Color) -> void:
+	racer_name = display_name
+	marker_color = color
+	number.text = racer_name
+	number.modulate = color.lerp(Color.WHITE, 0.2)
 
 
 func drive(course: Course, delta: float, elapsed: float, difficulty: int, racers: Array[RigidBody3D]) -> void:
@@ -95,14 +100,7 @@ func drive(course: Course, delta: float, elapsed: float, difficulty: int, racers
 	var grip := course.grip_at(distance)
 	var direction := (tangent + across * steering * grip).normalized()
 	var variation := 0.28 * sin(elapsed * 0.91)
-	var pace := 1.04
-	if difficulty == 0:
-		pace = 0.72
-		if course.garden:
-			pace = 0.88
-		elif course.snowy or course.coastal:
-			pace = 0.80
-	var cap: float = course.speed_limit(position) * (pace + pace_offset) + variation
+	var cap: float = course.speed_limit(position) * pace_factor(course, difficulty) + variation
 	var next_tangent := course.forward_at(distance + lookahead + 4.0)
 	var on_ice := course.grip_at(future_distance) < 1.0
 	var turn_alignment := tangent.dot(next_tangent)
@@ -132,6 +130,40 @@ func drive(course: Course, delta: float, elapsed: float, difficulty: int, racers
 		stuck_time = 0.0
 	if pad < 0:
 		spring = -1
+
+
+func pace_factor(course: Course, difficulty: int) -> float:
+	var pace := 1.04
+	if difficulty == 0:
+		pace = 0.72
+		if course.garden:
+			pace = 0.88
+		elif course.snowy or course.coastal:
+			pace = 0.80
+	return pace + pace_offset
+
+
+func projected_finish_time(course: Course, clock: float, difficulty: int) -> float:
+	var progress := clampf(-position.z, 0.0, course.goal_distance)
+	var pace := pace_factor(course, difficulty)
+	var typical_speed := course.speed_limit(Vector3(course.center_at(progress), 0.0, -progress)) * pace
+	var average_speed := progress / maxf(clock, 1.0)
+	var race_form := clampf(average_speed / typical_speed, 0.60, 1.15)
+	var remaining_time := 0.0
+	var segment_start := progress
+	while segment_start < course.goal_distance:
+		var segment_end := minf(segment_start + 12.0, course.goal_distance)
+		var midpoint := (segment_start + segment_end) * 0.5
+		var length := Vector2(course.center_at(segment_end) - course.center_at(segment_start), segment_end - segment_start).length()
+		var speed := course.speed_limit(Vector3(course.center_at(midpoint), 0.0, -midpoint)) * pace
+		if course.in_bend(midpoint) or course.grip_at(midpoint) < 1.0:
+			speed = minf(speed * 0.9, 8.6)
+		speed *= lerpf(1.0, race_form, 0.55)
+		if segment_start == progress:
+			speed = lerpf(speed, clampf(-linear_velocity.z, speed * 0.5, speed * 1.5), 0.35)
+		remaining_time += length / speed
+		segment_start = segment_end
+	return clock + maxf(0.2, remaining_time)
 
 
 func desired_x(course: Course, z: float, lookahead: float, elapsed: float) -> float:
@@ -187,6 +219,8 @@ func _process(_delta: float) -> void:
 
 
 func build_animal(animal: Animal, coat_color: Color) -> void:
+	visual = Node3D.new()
+	add_child(visual)
 	sphere = SphereMesh.new()
 	sphere.radial_segments = 14
 	sphere.rings = 7
@@ -209,6 +243,11 @@ func build_animal(animal: Animal, coat_color: Color) -> void:
 	piece(Vector3(0, 0.13, 0.54), Vector3(0.60, 0.56, 0.51), coat)
 	piece(Vector3(0, -0.20, 0.81), Vector3(0.39, 0.29, 0.28), marks)
 	piece(Vector3(0, -0.087, 1.065), Vector3(0.125, 0.072, 0.044), ink)
+	if animal == Animal.CAT:
+		piece(Vector3(0, -0.34, 0.48), Vector3(0.43, 0.40, 0.35), marks)
+		for side: float in [-1.0, 1.0]:
+			var ruff := piece(Vector3(side * 0.29, -0.14, 0.46), Vector3(0.28, 0.39, 0.34), coat)
+			ruff.rotation.z = side * 0.42
 	var ear_size := Vector3(0.18, 0.21, 0.12)
 	match animal:
 		Animal.RABBIT: ear_size = Vector3(0.18, 0.56, 0.13)
@@ -229,7 +268,7 @@ func build_animal(animal: Animal, coat_color: Color) -> void:
 			ear.position = ear_at * 0.48
 			ear.rotation.z = -side * 0.31
 			ear.material_override = coat
-			add_child(ear)
+			visual.add_child(ear)
 		else:
 			var ear := piece(ear_at, ear_size, ink if animal == Animal.PANDA else marks)
 			ear.rotation.z = -side * 0.35
@@ -240,7 +279,8 @@ func build_animal(animal: Animal, coat_color: Color) -> void:
 	var tail_size := Vector3(0.19, 0.39, 0.18)
 	match animal:
 		Animal.RABBIT, Animal.BEAR, Animal.PANDA: tail_size = Vector3(0.22, 0.22, 0.22)
-		Animal.CAT, Animal.MOUSE: tail_size = Vector3(0.10, 0.49, 0.12)
+		Animal.CAT: tail_size = Vector3(0.26, 0.57, 0.27)
+		Animal.MOUSE: tail_size = Vector3(0.10, 0.49, 0.12)
 		Animal.FOX: tail_size = Vector3(0.29, 0.55, 0.26)
 	var tail := piece(Vector3(0.65, -0.19, -0.48), tail_size, coat if animal == Animal.CAT else marks)
 	tail.rotation.z = -0.76
@@ -253,7 +293,7 @@ func piece(at: Vector3, radii: Vector3, material: Material) -> MeshInstance3D:
 	part.scale = radii * 0.86
 	part.material_override = material
 	part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(part)
+	visual.add_child(part)
 	return part
 
 

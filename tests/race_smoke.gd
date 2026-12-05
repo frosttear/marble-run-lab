@@ -38,7 +38,20 @@ func setup() -> void:
 	if game.active or not game.race_lineup_open or not game.overlay.visible or game.grid_time != 0.0:
 		fail("the lineup must be visible before the countdown starts")
 		return
+	var selected := names.find("枫叶") if "--maple" in args else -1
+	var original_visual: Node3D = game.cat_visual
+	if selected >= 0:
+		for button: Button in game.choices.find_children("*", "Button", true, false):
+			if button.text == "枫叶":
+				button.button_pressed = true
+				button.pressed.emit()
+				break
 	game.begin_lineup_race()
+	if selected >= 0:
+		var replacement: RigidBody3D = game.opponents[selected]
+		if game.player_racer_name != "枫叶" or game.cat_visual == original_visual or game.cat_visual.get_parent() != game.ball or replacement.visual != original_visual or replacement.racer_name != "羊羊":
+			fail("character selection must swap the model and name while keeping all eight racers")
+			return
 	physics_frame.connect(step)
 
 
@@ -82,6 +95,9 @@ func step() -> void:
 func check_result() -> void:
 	if game.active or game.player_place != game.race_racers.size() or not game.overlay.visible:
 		fail("finish position or result panel did not lock")
+		return
+	if not game.choices.find_children("*", "Label", true, false).any(func(item: Label): return game.player_racer_name in item.text):
+		fail("the result must show the player's selected character")
 		return
 	print("RACE PASS: the opponent finished on map ", map_index + 1, " at ", game.stage_time, "s")
 	quit()
