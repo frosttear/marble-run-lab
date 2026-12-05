@@ -78,11 +78,11 @@ func drive(course: Course, delta: float, elapsed: float, difficulty: int, racers
 			target += (-1.0 if side > 0.0 else 1.0) * (1.0 - ahead / 4.5) * 1.35
 	target = clampf(target, home - half + 0.8, home + half - 0.8)
 	var steering := clampf((target - position.x - linear_velocity.x * 0.25) * 0.33 - tangent.x * 0.52, -0.88, 0.88)
-	var direction := (tangent + across * steering).normalized()
+	var direction := (tangent + across * steering * course.grip_at(distance)).normalized()
 	var variation := 0.28 * sin(elapsed * 0.91)
 	var pace := 1.04
 	if difficulty == 0:
-		pace = 0.88 if course.garden else 0.60
+		pace = 0.88 if course.garden else 0.72
 	var cap: float = course.speed_limit(position) * pace + variation
 	if planar.dot(direction) < cap:
 		apply_central_force(direction * (19.0 if grounded else 7.2))

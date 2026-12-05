@@ -9,9 +9,14 @@ const ADVENTURE_SAVE := "user://yangyang_adventure.cfg"
 const ADVENTURE_STORIES := [
 	"羊羊午睡醒来，发现铃铛被风吹出了院子。\n花盆边有一串脚印，通向积木花园。",
 	"仔仔在工坊门口等着羊羊。\n它看见铃铛滚上了坡，邀羊羊一起追过去。",
-	"彩虹坡道的尽头传来一声叮当。\n取回铃铛，就能沿着熟悉的小路回家了。",
+	"彩虹坡道的尽头传来一声叮当。\n羊羊循着声音，来到溪谷边。",
+	"风吹过木桥，铃铛的声音从对岸传来。\n仔仔在桥头等羊羊，指了指前方的屋顶。",
+	"集市快收摊了，仔仔在屋顶等着羊羊。\n摊主说，铃铛顺着雪坡滚向了海边。",
+	"驿站门口的灯亮了，羊羊在门边歇了歇。\n雪地上有一串小脚印，朝着海边去了。",
+	"灯塔亮起来时，羊羊在石阶边找到了铃铛。\n海风渐渐小了，羊羊沿着熟悉的小路回家。",
 ]
-const ADVENTURE_LIMITS := [115.0, 0.0, 12.0]
+const ADVENTURE_LIMITS := [115.0, 0.0, 100.0, 105.0, 0.0, 105.0, 100.0]
+const FINAL_STAGE := 6
 const GARDEN_RECORD := "user://garden_spring_time_trial.cfg"
 const GARDEN_TRIAL_SEED := 2718
 const RADIUS := 0.42
@@ -75,6 +80,7 @@ var stats: Label
 var speed_value: Label
 var snack_value: Label
 var snack_count := 0
+var stage_start_snacks := 0
 var progress: ProgressBar
 var overlay: CenterContainer
 var choices: VBoxContainer
@@ -109,9 +115,6 @@ func _ready() -> void:
 	ring_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	ring_material.albedo_color = Color("#f2d991")
 	create_hud()
-	var record := ConfigFile.new()
-	if record.load(GARDEN_RECORD) == OK:
-		best_trial = maxf(0.0, float(record.get_value("garden", "best", 0.0)))
 	var seed_override := false
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--seed=") and arg.trim_prefix("--seed=").is_valid_int():
@@ -157,7 +160,7 @@ func load_stage() -> void:
 	world.environment.fog_light_color = Course.HORIZON[stage]
 	ball = make_ball()
 	reset_jump()
-	if racing or (is_adventure() and stage == 1):
+	if racing or (is_adventure() and adventure_is_race()):
 		if is_adventure():
 			race_difficulty = 0
 		set_starting_grid()
@@ -176,7 +179,7 @@ func load_stage() -> void:
 	previous_velocity = Vector3.ZERO
 	update_camera(1.0)
 	overlay.hide()
-	title.text = "积木花园 · 单图计时" if solo_trial else "第 %d 关 / 共 3 关    %s" % [stage + 1, Course.TITLES[stage]]
+	title.text = Course.TITLES[stage] + " · 单图计时" if solo_trial else "第 %d 关 / 共 %d 关    %s" % [stage + 1, Course.TITLES.size(), Course.TITLES[stage]]
 	if racing:
 		title.text = Course.TITLES[stage] + " · 动物竞速"
 	race_label.visible = is_adventure() or not opponents.is_empty()
@@ -244,7 +247,8 @@ func _physics_process(delta: float) -> void:
 	direction = (direction + touch.movement).limit_length()
 	var distance := -ball.position.z
 	var forward := course.forward_at(distance)
-	var drive := forward.cross(Vector3.UP) * direction.x - forward * direction.y
+	var grip := course.grip_at(distance)
+	var drive := forward.cross(Vector3.UP) * direction.x * grip - forward * direction.y
 	var wants_hop := touch.take_hop() or Input.is_action_just_pressed("hop")
 	clock_running = clock_running or not direction.is_zero_approx() or wants_hop
 	if clock_running:
@@ -272,7 +276,7 @@ func _physics_process(delta: float) -> void:
 			sector_times.append(stage_time)
 	if Input.is_action_pressed("brake") or touch.braking:
 		var brake_strength := 4.0 + upgrades[1] * 1.7
-		ball.apply_central_force((-planar * brake_strength).limit_length(44.0))
+		ball.apply_central_force((-planar * brake_strength * grip).limit_length(44.0))
 	elif drive.length_squared() > 0 and planar.dot(drive.normalized()) < cap:
 		var power := 19.0 + upgrades[0] * 3.0
 		ball.apply_central_force(drive * power * snack_bonus * (1.0 if grounded else 0.38))
@@ -447,13 +451,13 @@ func finish_stage() -> void:
 	for opponent in opponents:
 		opponent.freeze = true
 	if is_adventure():
-		var qualified: bool = player_place == 1 if stage == 1 else stage_time <= ADVENTURE_LIMITS[stage]
+		var qualified: bool = player_place == 1 if adventure_is_race() else stage_time <= ADVENTURE_LIMITS[stage]
 		if not qualified:
 			adventure_failed = true
-			var result := "本关第 %d 名" % player_place if stage == 1 else "本关用时 " + time_text(stage_time)
+			var result := "本关第 %d 名" % player_place if adventure_is_race() else "本关用时 " + time_text(stage_time)
 			show_panel("再试一次", result + "\n" + adventure_target())
 			add_choice("重跑本关  ·  R", retry_adventure_stage)
-			add_choice("单图计时  ·  T", start_trial)
+			add_choice("单图计时  ·  T", open_trial_picker)
 			return
 	splits.append(stage_time)
 	print("GLASSLINE clear stage=%d seed=%d time=%.2f total=%.2f" % [stage + 1, run_seed, stage_time, completed_time()])
@@ -461,7 +465,7 @@ func finish_stage() -> void:
 		finish_race()
 	elif solo_trial:
 		finish_trial()
-	elif stage == 2:
+	elif stage == FINAL_STAGE:
 		DirAccess.remove_absolute(ADVENTURE_SAVE)
 		show_homecoming()
 	else:
@@ -481,13 +485,17 @@ func show_homecoming() -> void:
 	var viewport_size := get_viewport().get_visible_rect().size
 	var detail_size := 32 if viewport_size.y > viewport_size.x else 22
 	label(choices, "总用时  " + time_text(completed_time()), detail_size)
-	label(choices, "分段用时  %s / %s / %s" % [time_text(splits[0]), time_text(splits[1]), time_text(splits[2])], detail_size)
+	var split_labels := PackedStringArray()
+	for split in splits:
+		split_labels.append(time_text(split))
+	for offset in range(0, split_labels.size(), 4):
+		label(choices, "分段用时  " + " / ".join(split_labels.slice(offset, offset + 4)), detail_size)
 	add_choice("新开一局  ·  N", new_run.bind(true))
 	add_choice("再跑一次  ·  R", new_run.bind(false))
 
 
 func pick_upgrade(index: int) -> void:
-	if not is_adventure() or not upgrade_pending or race_picker or stage >= 2:
+	if not is_adventure() or not upgrade_pending or race_picker or stage >= FINAL_STAGE:
 		return
 	upgrades[index] += 1
 	stage += 1
@@ -500,8 +508,12 @@ func is_adventure() -> bool:
 	return not racing and not solo_trial
 
 
+func adventure_is_race() -> bool:
+	return ADVENTURE_LIMITS[stage] == 0.0
+
+
 func adventure_target() -> String:
-	if stage == 1:
+	if adventure_is_race():
 		return "通关目标：抢在仔仔前完赛"
 	return "通关目标：%s 内完赛" % time_text(ADVENTURE_LIMITS[stage])
 
@@ -513,7 +525,7 @@ func show_adventure_intro() -> void:
 	touch.prepare(false)
 	show_panel(Course.TITLES[stage], ADVENTURE_STORIES[stage] + "\n" + adventure_target())
 	add_choice("出发  ·  回车", begin_adventure_stage)
-	add_choice("单图计时  ·  T", start_trial)
+	add_choice("单图计时  ·  T", open_trial_picker)
 	add_choice("动物竞速  ·  C", open_race_picker)
 	if stage > 0:
 		add_choice("新开探险  ·  N", new_run.bind(true))
@@ -522,6 +534,7 @@ func show_adventure_intro() -> void:
 func begin_adventure_stage() -> void:
 	if not adventure_intro:
 		return
+	stage_start_snacks = snack_count
 	adventure_intro = false
 	active = true
 	overlay.hide()
@@ -533,6 +546,7 @@ func begin_adventure_stage() -> void:
 
 func retry_adventure_stage() -> void:
 	if adventure_failed:
+		snack_count = stage_start_snacks
 		load_stage()
 
 
@@ -556,7 +570,7 @@ func read_adventure() -> void:
 	var pending: bool = bool(save.get_value("adventure", "pending", false))
 	var times: Variant = save.get_value("adventure", "splits", [])
 	var perks: Variant = save.get_value("adventure", "upgrades", [])
-	if saved_stage < 0 or saved_stage >= ADVENTURE_STORIES.size() or (pending and saved_stage == 2):
+	if saved_stage < 0 or saved_stage >= ADVENTURE_STORIES.size() or (pending and saved_stage == FINAL_STAGE):
 		return
 	if not times is Array or not perks is Array or times.size() != saved_stage + int(pending) or perks.size() != 3:
 		return
@@ -638,19 +652,38 @@ func finish_race() -> void:
 	add_choice("选择比赛  ·  C", open_race_picker)
 
 
-func open_race_picker() -> void:
+func show_course_picker(mode: String, description: String, select_course: Callable) -> void:
 	race_picker = true
 	active = false
 	touch.prepare(false)
 	for racer in race_racers:
 		racer.freeze = true
 	ball.freeze = true
-	show_panel("动物竞速", "和狗狗仔仔跑一场。")
-	add_choice("积木花园 · 轻松", start_race.bind(0, 0))
-	add_choice("积木花园 · 挑战", start_race.bind(0, 1))
-	add_choice("弹弹工坊 · 轻松", start_race.bind(1, 0))
-	add_choice("弹弹工坊 · 挑战", start_race.bind(1, 1))
+	show_panel(mode, description)
+	var map_grid := GridContainer.new()
+	map_grid.columns = 2
+	map_grid.add_theme_constant_override("h_separation", 10)
+	map_grid.add_theme_constant_override("v_separation", 10)
+	choices.add_child(map_grid)
+	for index in range(Course.TITLES.size()):
+		add_choice(Course.TITLES[index], select_course.bind(index), map_grid)
 	add_choice("返回闯关", resume_adventure)
+
+
+func open_race_picker() -> void:
+	show_course_picker("动物竞速", "和狗狗仔仔跑一场。", open_race_difficulty)
+
+
+func open_race_difficulty(course_index: int) -> void:
+	show_panel(Course.TITLES[course_index], "和狗狗仔仔跑一场。")
+	add_choice("轻松", start_race.bind(course_index, 0))
+	add_choice("挑战", start_race.bind(course_index, 1))
+	add_choice("选择比赛  ·  C", open_race_picker)
+	add_choice("返回闯关", resume_adventure)
+
+
+func open_trial_picker() -> void:
+	show_course_picker("单图计时", "", start_trial)
 
 
 func start_race(course_index: int, difficulty: int) -> void:
@@ -667,23 +700,34 @@ func finish_trial() -> void:
 	if best_trial == 0.0 or stage_time < best_trial:
 		best_trial = stage_time
 		var record := ConfigFile.new()
-		record.set_value("garden", "best", best_trial)
+		record.load(GARDEN_RECORD)
+		record.set_value(trial_record_key(), "best", best_trial)
 		if record.save(GARDEN_RECORD) != OK:
-			push_warning("Could not save garden time trial record")
+			push_warning("Could not save time trial record")
 	var boundaries := sector_times.duplicate()
 	boundaries.append(stage_time)
 	var segments := PackedStringArray()
 	for i in range(boundaries.size()):
 		segments.append(time_text(boundaries[i] - (boundaries[i - 1] if i > 0 else 0.0)))
 	show_panel("用时 " + time_text(stage_time), "分段  " + " / ".join(segments))
-	add_choice("再跑一次  ·  R", start_trial)
+	add_choice("再跑一次  ·  R", start_trial.bind(stage))
+	add_choice("单图计时  ·  T", open_trial_picker)
 	add_choice("返回闯关", resume_adventure)
 
 
-func start_trial() -> void:
+func trial_record_key() -> String:
+	return "garden" if stage == 0 else "course_%d" % stage
+
+
+func start_trial(course_index := 0) -> void:
 	reset_run()
 	racing = false
 	solo_trial = true
+	stage = course_index
+	best_trial = 0.0
+	var record := ConfigFile.new()
+	if record.load(GARDEN_RECORD) == OK:
+		best_trial = maxf(0.0, float(record.get_value(trial_record_key(), "best", 0.0)))
 	load_stage()
 
 
@@ -733,14 +777,14 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				retry_adventure_stage()
 			elif overlay.visible and racing and not race_picker:
 				start_race(stage, race_difficulty)
-			elif overlay.visible and solo_trial:
-				start_trial()
-			elif stage == 2 and overlay.visible:
+			elif overlay.visible and solo_trial and not race_picker:
+				start_trial(stage)
+			elif stage == FINAL_STAGE and overlay.visible and not race_picker:
 				new_run(false)
 		KEY_C:
 			open_race_picker()
 		KEY_T:
-			start_trial()
+			open_trial_picker()
 		KEY_N:
 			new_run(true)
 		KEY_1, KEY_2, KEY_3:
@@ -800,7 +844,7 @@ func create_hud() -> void:
 		quick.add_theme_stylebox_override("normal", panel_style(Color("#172733cf"), 14, 10))
 		quick_actions.add_child(quick)
 	quick_actions.get_child(0).pressed.connect(open_race_picker)
-	quick_actions.get_child(1).pressed.connect(start_trial)
+	quick_actions.get_child(1).pressed.connect(open_trial_picker)
 	quick_actions.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	quick_actions.offset_top = 26
 	quick_actions.hide()
@@ -887,7 +931,7 @@ func show_panel(heading: String, detail: String) -> void:
 	overlay.show()
 
 
-func add_choice(text: String, callback: Callable) -> void:
+func add_choice(text: String, callback: Callable, container: Container = null) -> void:
 	var button := Button.new()
 	button.text = text
 	var dimensions := get_viewport().get_visible_rect().size
@@ -898,7 +942,9 @@ func add_choice(text: String, callback: Callable) -> void:
 	button.add_theme_stylebox_override("hover", panel_style(Color("#39536d"), 7, 6))
 	button.add_theme_stylebox_override("pressed", panel_style(Color("#477089"), 7, 6))
 	button.pressed.connect(callback)
-	choices.add_child(button)
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var parent := container if container != null else choices
+	parent.add_child(button)
 
 
 func _notification(what: int) -> void:

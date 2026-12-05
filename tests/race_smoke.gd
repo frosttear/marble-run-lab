@@ -14,6 +14,9 @@ func _initialize() -> void:
 func setup() -> void:
 	var args := OS.get_cmdline_user_args()
 	map_index = 1 if "--workshop" in args else 0
+	for arg in args:
+		if arg.begins_with("--map="):
+			map_index = int(arg.trim_prefix("--map="))
 	difficulty = 1 if "--challenge" in args else 0
 	game = load("res://main.tscn").instantiate()
 	root.add_child(game)
@@ -44,15 +47,15 @@ func step() -> void:
 			if opponent.finish_time <= 0.0 or opponent.finish_order <= 0 or opponent.number.text != "仔仔":
 				fail("missing opponent finish result")
 				return
-		if map_index == 0 and game.stage_time > 120:
-			fail("opponents should complete the garden within two minutes")
+		if game.stage_time > 120:
+			fail("opponents should complete the course within two minutes")
 			return
 		if map_index == 0:
 			game.sector_times.assign([21.0, 44.0, 71.0])
 		game.on_finish(game.ball)
 		check_result.call_deferred()
 		physics_frame.disconnect(step)
-	elif frames > 14800:
+	elif frames > 14820:
 		for opponent in game.opponents:
 			print("Opponent position=", opponent.position, " finish=", opponent.finish_time)
 		fail("the opponent did not finish")

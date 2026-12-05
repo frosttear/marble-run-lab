@@ -20,7 +20,11 @@ func check_adventure() -> void:
 	if not game.adventure_failed or not game.splits.is_empty():
 		fail("missed time target should allow retry without adding a split")
 		return
+	game.snack_count = 3
 	game.retry_adventure_stage()
+	if game.snack_count != 0:
+		fail("a failed attempt should not bank snacks")
+		return
 	game.begin_adventure_stage()
 	game.active = false
 	game.stage_time = 90

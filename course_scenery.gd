@@ -30,7 +30,7 @@ func build(stage: int, run_seed: int) -> void:
 	wheel.outer_radius = 0.50
 	wheel.rings = 24
 	wheel.ring_segments = 8
-	shape(cube, Vector3(0, -3.58, -27), Vector3(170, 0.42, 145), "#e8e0d3")
+	shape(cube, Vector3(0, -3.58, -27), Vector3(170, 0.42, 145), "#69b8bb" if stage == 3 else "#e8e0d3")
 	for side: float in [-1.0, 1.0]:
 		for i in range(11):
 			var x := side * rng.randf_range(11.0, 22.0)
@@ -57,6 +57,22 @@ func build(stage: int, run_seed: int) -> void:
 				2:
 					crystals(near, 1.0, side)
 					crystals(far, 1.75, -side)
+				3:
+					garden(near + Vector3.UP * 0.6, 1.2, false)
+					shape(rock_meshes[i % rock_meshes.size()], far,
+						Vector3(5.0, 5.5, 7.0), "#66846f")
+				4:
+					var roof := shape(cube, far + Vector3.UP * 1.8, Vector3(7, 0.45, 8), "#d79475")
+					shape(cube, roof.position + Vector3.DOWN * 4.8, Vector3(6.4, 9, 7.4), "#887595")
+					for window_z: float in [-2.2, 0.0, 2.2]:
+						shape(cube, roof.position + Vector3(-side * 3.23, -1.25, window_z),
+							Vector3(0.08, 0.66, 0.81), "#fee5a2", true)
+				5:
+					shape(rock_meshes[i % rock_meshes.size()], far, Vector3(8, 11, 9), "#a6c3df")
+					shape(rounded, near, Vector3(3.2, 1.15, 2.8), "#eef6ff")
+				6:
+					shape(rock_meshes[i % rock_meshes.size()], near, Vector3(3.8, 4.5, 4.6), "#718691")
+					shape(rounded, far + Vector3.DOWN * 1.1, Vector3(8, 0.4, 2.7), "#72adbf")
 	if stage == 2:
 		var halo := shape(wheel, Vector3(2, 4.6, -64), Vector3.ONE * 10, "#ffbb91", true)
 		halo.rotation.x = PI / 2.0

@@ -31,7 +31,7 @@ func check_pickups() -> void:
 	if game.snack_count != 10:
 		fail("snack bonus should cap at ten")
 		return
-	for stage in [1, 2]:
+	for stage in range(1, Course.TITLES.size()):
 		var course := Course.new()
 		root.add_child(course)
 		course.build(stage, 2718)
@@ -39,7 +39,7 @@ func check_pickups() -> void:
 			fail("pickup or boost count in stage " + str(stage + 1))
 			return
 		course.queue_free()
-	print("PICKUP PASS: three courses, snack cap, and ten-percent bonus")
+	print("PICKUP PASS: all courses, snack cap, and ten-percent bonus")
 	quit()
 
 
