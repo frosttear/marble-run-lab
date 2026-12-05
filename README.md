@@ -18,7 +18,7 @@ godot --path . -- --seed=2718
 | Space | 接地时跳跃 |
 | 1 / 2 / 3 | 在过关面板选择强化，也可点按钮 |
 | R | 通关后重玩同一条路线 |
-| T | 进入积木花园的单图计时，也可点击界面按钮 |
+| T | 选择地图进入单图计时，也可点击界面按钮 |
 | C | 选择地图和难度，与电脑狗狗仔仔一对一竞速 |
 | N | 换种子，从第一关重新开始 |
 | F1 | 显示物理后端、步频、峰值速度、加速度和位置 |
@@ -81,3 +81,10 @@ godot --headless --path . --editor --import --quit
 godot --headless --path . --export-release Web build/web/index.html
 python3 -m http.server 8000 --directory build/web
 ```
+
+
+### EdgeOne Pages 免费版
+
+导入本仓库时选择自定义框架，根目录填 `./`，安装命令填 `true`，构建命令填 `bash scripts/build-edgeone.sh`，输出目录填 `build/edgeone`。脚本默认使用 Godot 4.6.1，环境变量可以留空。它会压缩 WASM，再由浏览器解压，以满足托管的单文件大小限制。
+
+也可以在本地运行同一脚本，使用 EdgeOne 的直接上传功能发布 `build/edgeone`。确保部署根目录包含 `index.html`。
