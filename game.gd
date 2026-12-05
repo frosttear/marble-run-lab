@@ -605,12 +605,32 @@ func set_starting_grid() -> void:
 	ball.collision_mask = 3
 	ball.freeze = true
 	race_racers.append(ball)
+	if not racing:
+		add_rival(Vector3(-1.52, RADIUS + 0.04, 0.0), RaceOpponent.Animal.DOG, RaceOpponent.RACER_NAME, Color("#ce793e"))
+		return
+	var names := ["团子", "豆豆", "桃桃", "栗子", "米粒", "棉花", "铃铃", "奶糖", "果果", "糯米"]
+	names.shuffle()
+	var colors := [Color("#d08049"), Color("#886d9d"), Color("#8cb6aa"), Color("#d58996"),
+		Color("#7997c1"), Color("#d8b65e"), Color("#aab4c9")]
+	colors.shuffle()
+	var grid := [Vector2(-1.65, 0), Vector2(1.65, 0), Vector2(-2.6, 1.55),
+		Vector2(-1.3, 1.55), Vector2(0, 1.55), Vector2(1.3, 1.55), Vector2(2.6, 1.55)]
+	for i in grid.size():
+		var slot: Vector2 = grid[i]
+		var display_name: String = RaceOpponent.RACER_NAME if i == 0 else ("枫叶" if i == 1 else names[i - 2])
+		var rival := add_rival(Vector3(slot.x, RADIUS + 0.04, slot.y), i, display_name, colors[i])
+		rival.preferred_side = -1.0 if slot.x <= 0 else 1.0
+		rival.pace_offset = randf_range(-0.045, 0.045)
+
+
+func add_rival(at: Vector3, animal: RaceOpponent.Animal, display_name: String, tint: Color) -> RaceOpponent:
 	var opponent := RaceOpponent.new()
-	opponent.setup(Vector3(-1.52, RADIUS + 0.04, 0.0), UI_FONT)
+	opponent.setup(at, UI_FONT, animal, display_name, tint)
 	opponent.freeze = true
 	add_child(opponent)
 	opponents.append(opponent)
 	race_racers.append(opponent)
+	return opponent
 
 
 func race_place() -> int:
@@ -639,15 +659,19 @@ func finish_race() -> void:
 	show_panel("第 %d 名    %s" % [player_place, time_text(stage_time)], Course.TITLES[stage] + " · 完赛榜")
 	var portrait := get_viewport().get_visible_rect().size.y > get_viewport().get_visible_rect().size.x
 	var detail_size := 31 if portrait else 20
+	var standings := GridContainer.new()
+	standings.columns = 2
+	standings.add_theme_constant_override("h_separation", 16)
+	choices.add_child(standings)
 	for i in range(race_racers.size()):
 		if i + 1 == player_place:
-			label(choices, "%d    羊羊    %s" % [i + 1, time_text(stage_time)], detail_size)
+			label(standings, "%d    羊羊    %s" % [i + 1, time_text(stage_time)], detail_size)
 			continue
 		var opponent: RaceOpponent = sorted[i if i + 1 < player_place else i - 1]
 		if opponent.finish_order == 0:
-			label(choices, "—    %s    仍在赛道" % RaceOpponent.RACER_NAME, detail_size)
+			label(standings, "—    %s    仍在赛道" % opponent.racer_name, detail_size)
 		else:
-			label(choices, "%d    %s    %s" % [opponent.finish_order, RaceOpponent.RACER_NAME, time_text(opponent.finish_time)], detail_size)
+			label(standings, "%d    %s    %s" % [opponent.finish_order, opponent.racer_name, time_text(opponent.finish_time)], detail_size)
 	add_choice("再跑一次  ·  R", start_race.bind(stage, race_difficulty))
 	add_choice("选择比赛  ·  C", open_race_picker)
 
@@ -671,11 +695,11 @@ func show_course_picker(mode: String, description: String, select_course: Callab
 
 
 func open_race_picker() -> void:
-	show_course_picker("动物竞速", "和狗狗仔仔跑一场。", open_race_difficulty)
+	show_course_picker("动物竞速", "和仔仔、枫叶及其他小动物同场竞速。", open_race_difficulty)
 
 
 func open_race_difficulty(course_index: int) -> void:
-	show_panel(Course.TITLES[course_index], "和狗狗仔仔跑一场。")
+	show_panel(Course.TITLES[course_index], "和仔仔、枫叶及其他小动物同场竞速。")
 	add_choice("轻松", start_race.bind(course_index, 0))
 	add_choice("挑战", start_race.bind(course_index, 1))
 	add_choice("选择比赛  ·  C", open_race_picker)

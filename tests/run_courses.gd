@@ -67,7 +67,7 @@ func step() -> void:
 					quit(1)
 					return
 			if head_to_head:
-				if game.player_place < 1 or game.player_place > 2:
+				if game.player_place < 1 or game.player_place > game.race_racers.size():
 					printerr("FAIL: missing placement for player who finished head to head")
 					quit(1)
 					return

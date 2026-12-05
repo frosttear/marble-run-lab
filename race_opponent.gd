@@ -3,6 +3,7 @@ extends RigidBody3D
 const Garden := preload("res://garden_course.gd")
 const Course := preload("res://course.gd")
 const RACER_NAME := "仔仔"
+enum Animal { DOG, CAT, RABBIT, BEAR, FOX, PANDA, MOUSE }
 
 var number: Label3D
 var finish_time := -1.0
@@ -13,9 +14,14 @@ var safe := Vector3.ZERO
 var stuck_time := 0.0
 var spring := -1
 var sphere: SphereMesh
+var preferred_side := -1.0
+var pace_offset := 0.0
+var racer_name := RACER_NAME
 
 
-func setup(at: Vector3, font: Font) -> void:
+func setup(at: Vector3, font: Font, animal := Animal.DOG,
+		display_name := RACER_NAME, coat_color := Color("#ce793e")) -> void:
+	racer_name = display_name
 	position = at
 	safe = at
 	distance = -at.z
@@ -34,10 +40,10 @@ func setup(at: Vector3, font: Font) -> void:
 	shape.radius = 0.42
 	hit.shape = shape
 	add_child(hit)
-	build_animal()
+	build_animal(animal, coat_color)
 	number = Label3D.new()
 	number.font = font
-	number.text = RACER_NAME
+	number.text = racer_name
 	number.font_size = 42
 	number.outline_size = 10
 	number.modulate = Color("#fff7e0")
@@ -83,7 +89,7 @@ func drive(course: Course, delta: float, elapsed: float, difficulty: int, racers
 	var pace := 1.04
 	if difficulty == 0:
 		pace = 0.88 if course.garden else 0.72
-	var cap: float = course.speed_limit(position) * pace + variation
+	var cap: float = course.speed_limit(position) * (pace + pace_offset) + variation
 	if planar.dot(direction) < cap:
 		apply_central_force(direction * (19.0 if grounded else 7.2))
 
@@ -101,7 +107,7 @@ func drive(course: Course, delta: float, elapsed: float, difficulty: int, racers
 
 
 func desired_x(course: Course, z: float, tangent: Vector3, elapsed: float) -> float:
-	var side := -1.0
+	var side := preferred_side
 	var drift := side * 0.65 + sin(elapsed * 0.41) * 0.28
 	var target := course.center_at(z + 5.0) + drift
 	if course.garden:
@@ -125,23 +131,51 @@ func _process(_delta: float) -> void:
 		number.global_position = global_position + Vector3.UP * 0.86
 
 
-func build_animal() -> void:
+func build_animal(animal: Animal, coat_color: Color) -> void:
 	sphere = SphereMesh.new()
 	sphere.radial_segments = 14
 	sphere.rings = 7
-	var coat := paint("#ce793e")
+	var coat := paint(coat_color.to_html(false))
 	var marks := paint("#fae2b6")
 	var ink := paint("#403338")
 	piece(Vector3(0, -0.04, -0.12), Vector3(0.89, 0.86, 0.85), coat)
 	piece(Vector3(0, 0.13, 0.54), Vector3(0.60, 0.56, 0.51), coat)
 	piece(Vector3(0, -0.20, 0.81), Vector3(0.39, 0.29, 0.28), marks)
 	piece(Vector3(0, -0.087, 1.065), Vector3(0.125, 0.072, 0.044), ink)
+	var ear_size := Vector3(0.18, 0.21, 0.12)
+	match animal:
+		Animal.RABBIT: ear_size = Vector3(0.18, 0.56, 0.13)
+		Animal.BEAR, Animal.PANDA: ear_size = Vector3(0.25, 0.23, 0.16)
+		Animal.MOUSE: ear_size = Vector3(0.32, 0.29, 0.12)
+		Animal.FOX: ear_size = Vector3(0.20, 0.29, 0.15)
+		Animal.DOG: ear_size = Vector3(0.18, 0.34, 0.12)
 	for side: float in [-1.0, 1.0]:
-		var ear := piece(Vector3(side * 0.40, 0.63, 0.52), Vector3(0.18, 0.34, 0.12), marks)
-		ear.rotation.z = -side * 0.35
+		var ear_at := Vector3(side * 0.40, 0.66, 0.54)
+		if animal == Animal.CAT or animal == Animal.FOX:
+			var ear := MeshInstance3D.new()
+			var cone := CylinderMesh.new()
+			cone.top_radius = 0.025
+			cone.bottom_radius = ear_size.x
+			cone.height = ear_size.y * 1.6
+			cone.radial_segments = 6
+			ear.mesh = cone
+			ear.position = ear_at * 0.48
+			ear.rotation.z = -side * 0.31
+			ear.material_override = coat
+			add_child(ear)
+		else:
+			var ear := piece(ear_at, ear_size, ink if animal == Animal.PANDA else marks)
+			ear.rotation.z = -side * 0.35
+		if animal == Animal.PANDA:
+			piece(Vector3(side * 0.205, 0.22, 0.94), Vector3(0.18, 0.19, 0.09), ink)
 		piece(Vector3(side * 0.205, 0.22, 1.00), Vector3(0.061, 0.075, 0.041), ink)
 		piece(Vector3(side * 0.245, -0.52, 0.59), Vector3(0.18, 0.14, 0.19), marks)
-	var tail := piece(Vector3(0.65, -0.19, -0.48), Vector3(0.19, 0.39, 0.18), marks)
+	var tail_size := Vector3(0.19, 0.39, 0.18)
+	match animal:
+		Animal.RABBIT, Animal.BEAR, Animal.PANDA: tail_size = Vector3(0.22, 0.22, 0.22)
+		Animal.CAT, Animal.MOUSE: tail_size = Vector3(0.10, 0.49, 0.12)
+		Animal.FOX: tail_size = Vector3(0.29, 0.55, 0.26)
+	var tail := piece(Vector3(0.65, -0.19, -0.48), tail_size, marks)
 	tail.rotation.z = -0.76
 
 

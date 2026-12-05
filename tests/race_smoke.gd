@@ -21,6 +21,15 @@ func setup() -> void:
 	game = load("res://main.tscn").instantiate()
 	root.add_child(game)
 	game.start_race(map_index, difficulty)
+	var names: Array[String] = []
+	for opponent in game.opponents:
+		if opponent.racer_name in names:
+			fail("duplicate racer name")
+			return
+		names.append(opponent.racer_name)
+	if not "枫叶" in names or not "仔仔" in names:
+		fail("fixed racers missing")
+		return
 	physics_frame.connect(step)
 
 
@@ -30,7 +39,7 @@ func step() -> void:
 		fail("countdown started the clock or released the grid early")
 		return
 	if frames == 370:
-		if game.ball.freeze or game.grid_time != 0.0 or game.opponents.size() != 1:
+		if game.ball.freeze or game.grid_time != 0.0 or game.opponents.size() != 7:
 			fail("expected all competitors released after countdown")
 			return
 		# Leave the course clear for the opponent.
@@ -39,12 +48,12 @@ func step() -> void:
 		game.ball.collision_mask = 0
 	if game.race_place() > 1:
 		saw_change = true
-	if game.race_finishers == 1:
-		if not saw_change or game.race_place() != 2:
+	if game.race_finishers == game.opponents.size():
+		if not saw_change or game.race_place() != game.race_racers.size():
 			fail("live position should change as opponents pass")
 			return
 		for opponent in game.opponents:
-			if opponent.finish_time <= 0.0 or opponent.finish_order <= 0 or opponent.number.text != "仔仔":
+			if opponent.finish_time <= 0.0 or opponent.finish_order <= 0 or opponent.number.text != opponent.racer_name:
 				fail("missing opponent finish result")
 				return
 		if game.stage_time > 120:
@@ -62,7 +71,7 @@ func step() -> void:
 
 
 func check_result() -> void:
-	if game.active or game.player_place != 2 or not game.overlay.visible:
+	if game.active or game.player_place != game.race_racers.size() or not game.overlay.visible:
 		fail("finish position or result panel did not lock")
 		return
 	print("RACE PASS: the opponent finished on map ", map_index + 1, " at ", game.stage_time, "s")
