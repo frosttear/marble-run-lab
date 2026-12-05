@@ -327,7 +327,8 @@ func update_jump(delta: float, pressed: bool, grounded: bool, forward: Vector3) 
 	var spring := course.spring_index(ball.position)
 	if grounded and spring >= 0 and spring != pad_contact:
 		pad_contact = spring
-		launch(JUMP_SPEED + 0.7, forward * 1.5)
+		var push := course.spring_forward_impulse(ball.linear_velocity.dot(forward), 1.5)
+		launch(course.spring_launch_speed(JUMP_SPEED + 0.7), forward * push)
 	elif ground_grace > 0.0 and jump_pending > 0.0:
 		launch(JUMP_SPEED + upgrades[2] * 0.69, Vector3.ZERO)
 	if spring < 0:

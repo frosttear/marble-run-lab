@@ -90,10 +90,11 @@ func drive(course: Course, delta: float, elapsed: float, difficulty: int, racers
 	if difficulty == 0:
 		pace = 0.88 if course.garden else 0.72
 	var cap: float = course.speed_limit(position) * (pace + pace_offset) + variation
-	if course.grip_at(distance + 6.0) < 1.0:
-		cap *= 0.80
+	var slow_for_turn := course.in_bend(distance + 5.0) or course.grip_at(distance + 6.0) < 1.0
+	if slow_for_turn:
+		cap = minf(cap * 0.90, 8.6)
 	apply_central_force(Vector3.RIGHT * course.wind_at(distance))
-	if grounded and course.grip_at(distance + 6.0) < 1.0 and planar.length() > cap + 1.0:
+	if grounded and slow_for_turn and planar.length() > cap + 1.0:
 		apply_central_force(-planar * 1.35)
 	elif planar.dot(direction) < cap:
 		apply_central_force(direction * (19.0 if grounded else 7.2))
@@ -105,7 +106,12 @@ func drive(course: Course, delta: float, elapsed: float, difficulty: int, racers
 	var pad := course.spring_index(position)
 	var hurdle := course.approaching_snow_hurdle(distance, maxf(1.1, planar.length() * 0.22))
 	if grounded and ((pad >= 0 and pad != spring) or hurdle or stuck_time > 0.65):
-		apply_central_impulse(Vector3.UP * (6.55 if pad >= 0 else 5.1) + tangent * 1.2)
+		var lift := 5.1
+		var push := 1.2
+		if pad >= 0:
+			lift = maxf(0.0, course.spring_launch_speed(6.55) - linear_velocity.y)
+			push = course.spring_forward_impulse(linear_velocity.dot(tangent), push)
+		apply_central_impulse(Vector3.UP * lift + tangent * push)
 		spring = pad
 		stuck_time = 0.0
 	if pad < 0:

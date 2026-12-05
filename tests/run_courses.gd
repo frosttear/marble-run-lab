@@ -133,13 +133,13 @@ func step() -> void:
 		set_action_strength("left", -steer)
 		set_action_strength("right", steer)
 		return
-	if game.course.snowy:
+	if game.course.snowy or game.course.in_bend(distance) or game.course.in_bend(distance + 6.0):
 		var forward: Vector3 = game.course.forward_at(distance)
 		var target: float = game.course.center_at(distance + 2.0)
 		var steer := clampf((target - ball_pos.x - velocity.x * 0.22) * 0.65 - forward.x * 0.82, -0.95, 0.95)
 		set_action_strength("left", -steer)
 		set_action_strength("right", steer)
-		var limit := 9.2 if game.course.grip_at(distance + 6.0) < 1.0 else 14.0
+		var limit := 9.2 if game.course.grip_at(distance + 6.0) < 1.0 or game.course.in_bend(distance + 6.0) else 14.0
 		set_action("brake", Vector2(velocity.x, velocity.z).length() > limit)
 		set_action("hop", game.course.approaching_snow_hurdle(distance, maxf(1.3, velocity.length() * 0.24)))
 		return

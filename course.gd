@@ -12,12 +12,12 @@ const KEY_COLORS = [Color("#ffdbc2"), Color("#e1fbef"), Color("#ffc8dc"), Color(
 const TITLES = ["积木花园", "弹弹工坊", "彩虹坡道", "溪谷木桥", "屋顶集市", "雪坡驿站", "灯塔终点"]
 const HINTS = [
 	"弯道内侧较快，冲刺段可用弹板跳过低栏。",
-	"踩青色弹板跳过货架，看准时机穿过扫杆。",
-	"对准坡顶弹板飞越挡板，也可沿两侧绕行。",
-	"入窄桥前减速，等摆锤扫过再前进。",
-	"左右绕过交错摊位，沿空档加速。",
+	"入弯前减速，踩青色弹板跳过货架。",
+	"下坡进弯前减速，对准坡顶弹板飞越挡板。",
+	"弯道接窄桥，提前刹车，等摆锤扫过。",
+	"过弯后左右绕开摊位，沿空档加速。",
 	"冰面弯道提前刹车，低栏可以跳过。",
-	"蓝色标线处有侧风，留出空间再冲刺。",
+	"海边弯道先减速，蓝色标线处有侧风。",
 ]
 const PALETTES = [Color("#51e6cf"), Color("#ffaa70"), Color("#ada5ff"), Color("#72bfff")]
 const DANGER = Color("#e07873")
@@ -45,6 +45,7 @@ const SNOW_LINE := [
 var rotors: Array[AnimatableBody3D] = []
 var hammers: Array[AnimatableBody3D] = []
 var spring_pads: Array[Vector3] = []
+var bend_sections: Array[Vector3] = []
 var gusts: Array[Vector3] = []
 var bridge := false
 var market_obstacles: Array[Vector2] = []
@@ -108,9 +109,9 @@ func build_workshop(phase: float, rng: RandomNumberGenerator) -> void:
 	track(0, -3, 154, 0, 0, WIDTH)
 	for z: float in [22, 49, 79, 109, 137]:
 		sweeper(z, phase + z * 0.13, rng.randf_range(0.75, 1.05))
-	track(0, 154, 191, 0, 2.8, WIDTH)
+	build_bend(154, 191, 0, 2.8, 9.5)
 	track(0, 191, 230, 2.8, 2.8, WIDTH)
-	track(0, 230, 276, 2.8, 0, WIDTH)
+	build_bend(230, 276, 2.8, 0, -10.0)
 	track(0, 276, 327, 0, 0, WIDTH)
 	for z: float in [201, 218]:
 		add_crossing_gate(z, 2.8, phase)
@@ -128,8 +129,8 @@ func build_workshop(phase: float, rng: RandomNumberGenerator) -> void:
 	lane_hurdle(0, 429, 0, 5.0)
 	crossing_arm(410, 0, 0, true, phase)
 
-	track(0, 480, 518, 0, 1.5, WIDTH)
-	track(0, 518, 551, 1.5, 0, WIDTH)
+	build_bend(480, 518, 0, 1.5, 10.5)
+	build_bend(518, 551, 1.5, 0, -8.0)
 	track(0, 551, 657, 0, 0, WIDTH)
 	for z: float in [570, 602, 631]:
 		add_crossing_gate(z, 0, phase)
@@ -148,13 +149,13 @@ func build_rainbow(side: float, phase: float, rng: RandomNumberGenerator) -> voi
 		side = -side
 
 	# Climb to the ridge, then pick a line through the staggered columns.
-	track(0, 118, 172, 0, 4.6, WIDTH)
+	build_bend(118, 172, 0, 4.6, -14.0)
 	track(0, 172, 237, 4.6, 4.6, WIDTH)
 	for z: float in [210, 228]:
 		peg_rows(z, 3, 4.6, rng)
 	add_spring_pad(179, 4.6)
 	lane_hurdle(0, 183, 4.6, 4.6)
-	track(0, 237, 296, 4.6, 0, WIDTH)
+	build_bend(237, 296, 4.6, 0, 17.0)
 
 	# The lower crossing trades easier sightlines for moving obstacles.
 	track(0, 296, 447, 0, 0, WIDTH)
@@ -169,9 +170,9 @@ func build_rainbow(side: float, phase: float, rng: RandomNumberGenerator) -> voi
 	lane_hurdle(0, 614, 0, 4.2)
 
 	# Two rollers lead to the alternating pads on the finishing straight.
-	track(0, 447, 480, 0, 2.2, WIDTH)
+	build_bend(447, 480, 0, 2.2, 9.0)
 	track(0, 480, 515, 2.2, 0, WIDTH)
-	track(0, 515, 548, 0, 2.6, WIDTH)
+	build_bend(515, 548, 0, 2.6, -9.5)
 	track(0, 548, 588, 2.6, 0, WIDTH)
 	track(0, 588, 717, 0, 0, WIDTH)
 	for z: float in [608, 644, 678]:
@@ -187,24 +188,24 @@ func build_creek(phase: float, rng: RandomNumberGenerator) -> void:
 	track(0, -3, 126, 0, 0, WIDTH)
 	for z: float in [30, 65, 99]:
 		peg_rows(z, 2, 0, rng)
-	track(0, 126, 165, 0, 3.2, WIDTH)
+	build_bend(126, 165, 0, 3.2, 11.0)
 	track(0, 165, 290, 3.2, 3.2, 6.2)
 	for z: float in [183, 279]:
 		add_crossing_gate(z, 3.2, phase)
 	crossing_arm(215, 3.2, 0, false, phase)
 	lane_hurdle(-1.0, 252, 3.2, 2.6)
-	track(0, 290, 332, 3.2, 0, WIDTH)
+	build_bend(290, 332, 3.2, 0, -11.5)
 	track(0, 332, 475, 0, 0, WIDTH)
 	for z: float in [354, 400, 448]:
 		peg_rows(z, 3, 0, rng)
 		add_boost_pad(z + 12, 0, 0, 3.0)
-	track(0, 475, 511, 0, 2.2, WIDTH)
+	build_bend(475, 511, 0, 2.2, -10.0)
 	track(0, 511, 611, 2.2, 2.2, 6.6)
 	for z: float in [527, 602]:
 		add_crossing_gate(z, 2.2, phase + PI)
 	crossing_arm(551, 2.2, 0, false, phase + PI)
 	lane_hurdle(1.05, 579, 2.2, 2.6)
-	track(0, 611, 653, 2.2, 0, WIDTH)
+	build_bend(611, 653, 2.2, 0, 11.5)
 	track(0, 653, 747, 0, 0, WIDTH)
 	for z: float in [675, 708]:
 		add_crossing_gate(z, 0, phase)
@@ -216,21 +217,21 @@ func build_creek(phase: float, rng: RandomNumberGenerator) -> void:
 func build_market(side: float, phase: float) -> void:
 	track(0, -3, 145, 0, 0, WIDTH)
 	market_stalls([22.0, 48.0, 74.0, 104.0, 129.0], side, 0)
-	track(0, 145, 180, 0, 3.8, WIDTH)
+	build_bend(145, 180, 0, 3.8, 10.0)
 	track(0, 180, 303, 3.8, 3.8, WIDTH)
 	for z: float in [196, 228, 263, 291]:
 		add_crossing_gate(z, 3.8, phase)
 	add_boost_pad(246, 3.8, 0, 3.5)
-	track(0, 303, 343, 3.8, 0, WIDTH)
+	build_bend(303, 343, 3.8, 0, -11.5)
 
 	track(0, 343, 528, 0, 0, WIDTH)
 	market_stalls([360.0, 386.0, 427.0, 468.0, 509.0], -side, 0)
 	for z: float in [407, 448, 490]:
 		add_crossing_gate(z, 0, phase + PI)
-	track(0, 528, 560, 0, 2.4, WIDTH)
+	build_bend(528, 560, 0, 2.4, -9.0)
 	track(0, 560, 612, 2.4, 2.4, WIDTH)
 	market_stalls([575.0, 598.0], side, 2.4)
-	track(0, 612, 647, 2.4, 0, WIDTH)
+	build_bend(612, 647, 2.4, 0, 10.0)
 	track(0, 647, 787, 0, 0, WIDTH)
 	for z: float in [665, 705, 748]:
 		add_crossing_gate(z, 0, phase)
@@ -303,6 +304,59 @@ func snow_edge(z: float, side: float) -> Vector3:
 
 
 func build_snow_ribbon(start: float, end: float, material: Material, slippery: bool) -> void:
+	build_ribbon(start, end, snow_edge, material, slippery)
+
+
+func build_bend(start: float, end: float, low: float, high: float, offset: float) -> void:
+	bend_sections.append(Vector3(start, end, offset))
+	var edge := func(z: float, side: float) -> Vector3:
+		var t := inverse_lerp(start, end, z)
+		return Vector3(bend_offset(t, offset) + side * WIDTH * 0.5, lerpf(low, high, t), -z)
+	build_ribbon(start, end, edge, deck_material, false)
+	for distance in [start + 0.8, start + 2.5, start + 4.2]:
+		var z := float(distance)
+		var center: Vector3 = edge.call(z, 0.0)
+		var mark := box(self, Vector3(6.8, 0.024, 0.25), Color("#efa64e"), false)
+		mark.position = center + Vector3.UP * 0.025
+
+	var shoulder := SurfaceTool.new()
+	shoulder.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(36):
+		var a := lerpf(start, end, float(i) / 36.0)
+		var b := lerpf(start, end, float(i + 1) / 36.0)
+		var side := bend_outer_side((a + b) * 0.5, Vector3(start, end, offset))
+		var inner := side * 0.72
+		var outer := side * 0.97
+		var left := minf(inner, outer)
+		var right := maxf(inner, outer)
+		var lift := Vector3.UP * 0.025
+		snow_quad(shoulder, edge.call(a, left) + lift, edge.call(a, right) + lift,
+			edge.call(b, right) + lift, edge.call(b, left) + lift)
+	shoulder.generate_normals()
+	var marking := MeshInstance3D.new()
+	marking.mesh = shoulder.commit()
+	marking.material_override = make_material(Color("#db8658"), false)
+	marking.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(marking)
+
+
+func bend_offset(t: float, offset: float) -> float:
+	return offset * (1.0 - cos(t * TAU)) * 0.5
+
+
+func bend_outer_side(z: float, bend: Vector3) -> float:
+	var t := inverse_lerp(bend.x, bend.y, z)
+	return -signf(bend.z * cos(t * TAU))
+
+
+func in_bend(z: float) -> bool:
+	for bend in bend_sections:
+		if z >= bend.x and z <= bend.y:
+			return true
+	return false
+
+
+func build_ribbon(start: float, end: float, edge: Callable, material: Material, slippery: bool) -> void:
 	var surface := SurfaceTool.new()
 	var rails := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -311,10 +365,10 @@ func build_snow_ribbon(start: float, end: float, material: Material, slippery: b
 	for i in count:
 		var z := lerpf(start, end, float(i) / count)
 		var next := lerpf(start, end, float(i + 1) / count)
-		snow_quad(surface, snow_edge(z, -1), snow_edge(z, 1), snow_edge(next, 1), snow_edge(next, -1))
+		snow_quad(surface, edge.call(z, -1.0), edge.call(z, 1.0), edge.call(next, 1.0), edge.call(next, -1.0))
 		for side: float in [-1, 1]:
-			var front := snow_edge(z, side)
-			var back := snow_edge(next, side)
+			var front: Vector3 = edge.call(z, side)
+			var back: Vector3 = edge.call(next, side)
 			snow_quad(rails, front - Vector3.UP, back - Vector3.UP, back + Vector3.UP * 6, front + Vector3.UP * 6)
 			if i % 3 == 0:
 				var post := toy_block(self, Vector3(0.42, 0.64, 0.55), Color("#727ba7"), false)
@@ -423,19 +477,19 @@ func build_lighthouse(phase: float, rng: RandomNumberGenerator) -> void:
 	for z: float in [34, 76, 119, 145]:
 		add_crossing_gate(z, 0, phase)
 	add_boost_pad(98, 0, 0, 3.0)
-	track(0, 162, 216, 0, 4.0, WIDTH)
+	build_bend(162, 216, 0, 4, -14.0)
 	track(0, 216, 345, 4.0, 4.0, WIDTH)
 	for z: float in [233, 274, 320]:
 		peg_rows(z, 3, 4, rng)
 	add_wind_zone(243, 268, 4, 9.0)
 	add_wind_zone(285, 314, 4, -10.0)
-	track(0, 345, 406, 4.0, 0, WIDTH)
+	build_bend(345, 406, 4, 0, 17.0)
 	track(0, 406, 597, 0, 0, WIDTH)
 	for z: float in [429, 475, 523, 568]:
 		add_crossing_gate(z, 0, phase + PI)
 	for z: float in [452, 500, 547]:
 		add_boost_pad(z, 0, 0, 3.1)
-	track(0, 597, 647, 0, 5.2, WIDTH)
+	build_bend(597, 647, 0, 5.2, -14.0)
 	track(0, 647, 887, 5.2, 5.2, WIDTH)
 	for z: float in [670, 733, 805]:
 		peg_rows(z, 3, 5.2, rng)
@@ -467,6 +521,14 @@ func spring_index(position: Vector3) -> int:
 		if absf(position.z - pad.z) < 1.6 and absf(position.x - pad.x) < 1.75:
 			return i
 	return -1
+
+
+func spring_launch_speed(normal_speed: float) -> float:
+	return 8.6 if workshop else normal_speed
+
+
+func spring_forward_impulse(current_speed: float, normal_impulse: float) -> float:
+	return maxf(normal_impulse, 10.0 - current_speed) if workshop else normal_impulse
 
 
 func lane_hurdle(x: float, z: float, y: float, width: float) -> void:
@@ -510,13 +572,20 @@ func add_boost_pad(z: float, floor_y: float, x: float, width: float) -> void:
 
 
 func forward_at(z: float) -> Vector3:
-	if snowy:
-		return Vector3(snow_center(z + 1.0) - snow_center(z - 1.0), 0, -2).normalized()
-	return Garden.heading(z) if garden else Vector3.FORWARD
+	if garden:
+		return Garden.heading(z)
+	return Vector3(center_at(z + 1.0) - center_at(z - 1.0), 0, -2).normalized()
 
 
 func center_at(z: float) -> float:
-	return snow_center(z) if snowy else (Garden.center(z) if garden else 0.0)
+	if snowy:
+		return snow_center(z)
+	if garden:
+		return Garden.center(z)
+	for bend in bend_sections:
+		if z > bend.x and z < bend.y:
+			return bend_offset(inverse_lerp(bend.x, bend.y, z), bend.z)
+	return 0.0
 
 
 func width_at(z: float) -> float:
@@ -529,9 +598,14 @@ func width_at(z: float) -> float:
 
 
 func speed_limit(position: Vector3) -> float:
-	if not garden:
-		return 9.6 if workshop else 11.0
 	var distance := -position.z
+	if not garden:
+		for bend in bend_sections:
+			if distance > bend.x and distance < bend.y:
+				if (position.x - center_at(distance)) * bend_outer_side(distance, bend) > WIDTH * 0.36:
+					return 5.6
+				break
+		return 9.6 if workshop else 11.0
 	var lateral := position.x - center_at(distance)
 	if absf(lateral) > width_at(distance) - 1.08:
 		return 7.8
