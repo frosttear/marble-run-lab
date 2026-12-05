@@ -5,6 +5,7 @@ const TouchControls := preload("res://touch_controls.gd")
 const RaceOpponent := preload("res://race_opponent.gd")
 const CatModel := preload("res://cat_model.gd")
 const UI_FONT := preload("res://art/PlaygroundSansSC.otf")
+const INTERFACE_FONT := preload("res://art/PlaygroundSansSC-Regular.otf")
 const MENU_FONT := preload("res://art/ZCOOLKuaiLe-Menu.ttf")
 const MenuLogo := preload("res://menu_logo.gd")
 const MENU_LANDSCAPE := preload("res://art/menu-cover.webp")
@@ -64,7 +65,6 @@ var race_racers: Array[RigidBody3D] = []
 var race_label: Label
 var best_trial := 0.0
 var sector_times: Array[float] = []
-var sector_label: Label
 var run_seed := 2718
 var recoveries := 0
 var upgrades: Array[int] = [0, 0, 0]
@@ -83,9 +83,9 @@ var footer: Label
 var quality_button: Button
 var quality_preference := -1
 const DISPLAY_SETTINGS := "user://display_settings.cfg"
-var quick_actions: HBoxContainer
+var hud_card: PanelContainer
 var hud_top: VBoxContainer
-var wordmark: Label
+var shortcuts_visible := true
 var result_panel: PanelContainer
 var camera: Camera3D
 var world: WorldEnvironment
@@ -100,7 +100,6 @@ var acceleration := 0.0
 var lab_visible := false
 var lab: Label
 var title: Label
-var subtitle: Label
 var stats: Label
 var speed_value: Label
 var snack_value: Label
@@ -218,13 +217,7 @@ func load_stage() -> void:
 	previous_velocity = Vector3.ZERO
 	update_camera(1.0)
 	overlay.hide()
-	title.text = Course.TITLES[stage] + " · 单图计时" if solo_trial else "第 %d 关 / 共 %d 关    %s" % [stage + 1, Course.TITLES.size(), Course.TITLES[stage]]
-	if racing:
-		title.text = Course.TITLES[stage] + " · 动物竞速"
-	race_label.visible = is_adventure() or not opponents.is_empty()
-	sector_label.visible = course.garden != null
-	title.add_theme_color_override("font_color", course.accent.darkened(0.48))
-	subtitle.text = Course.HINTS[stage]
+	title.text = "%d/%d  ·  %s" % [stage + 1, Course.TITLES.size(), Course.TITLES[stage]] if is_adventure() else Course.TITLES[stage]
 	if is_adventure():
 		if upgrade_pending:
 			stage_time = splits[-1]
@@ -403,51 +396,37 @@ func _process(delta: float) -> void:
 	if not is_instance_valid(ball):
 		return
 	update_camera(1.0 - exp(-8.0 * delta))
-	var show_shortcuts := not touch.touch_device and not main_menu_open
-	if footer.visible != show_shortcuts:
-		footer.visible = show_shortcuts
+	var show_shortcuts := not touch.touch_device
+	if shortcuts_visible != show_shortcuts:
+		shortcuts_visible = show_shortcuts
 		for button: Button in choices.find_children("*", "Button", true, false):
 			var caption: String = button.get_meta("desktop_caption", button.text)
 			button.text = caption if show_shortcuts else caption.get_slice("  ·  ", 0)
 	update_render_budget()
-	quick_actions.visible = active and not game_paused and grid_time <= 0.0
-	hud_top.visible = not main_menu_open
-	pause_button.text = "继续" if game_paused else ("暂停" if active else "主菜单")
-	update_bonus_label()
+	var racing_view := active and not game_paused and not overlay.visible
+	hud_card.visible = racing_view
+	pause_button.visible = racing_view
+	footer.visible = racing_view and show_shortcuts
 	start_prompt.visible = active and not game_paused and (grid_time > 0.0 or start_message_time > 0.0)
 	if start_prompt.visible:
 		start_number.text = str(ceili(grid_time)) if grid_time > 0.0 else "开始！"
 		start_hint.text = "向前拖动摇杆加速" if touch.touch_device else "按方向键加速"
 
-	var elapsed := completed_time() if not active else completed_time() + stage_time
-	stats.text = "本关 %s     总计 %s" % [time_text(stage_time), time_text(elapsed)]
+	if not racing_view:
+		return
+	update_bonus_label()
+	stats.text = time_text(stage_time)
 	var velocity := ball.linear_velocity
 	speed_value.text = str(roundi(Vector2(velocity.x, velocity.z).length() * 3.6))
-	snack_value.text = "%d/10  +%d%%" % [snack_count, snack_count]
+	snack_value.text = "%d/10  ·  +%d%%" % [snack_count, snack_count]
 	if not opponents.is_empty():
-		stats.text = "用时 %s" % time_text(stage_time)
-		var difficulty := "目标第一" if is_adventure() else ("轻松" if race_difficulty == 0 else "挑战")
-		race_label.text = "%s    第 %d / %d 名" % [
-			difficulty, race_place(), race_racers.size()]
+		race_label.text = "第 %d / %d 名%s" % [
+			race_place(), race_racers.size(), "  ·  目标第一" if is_adventure() else ""]
 	elif solo_trial:
-		stats.text = "用时 %s     最佳 %s" % [time_text(stage_time), time_text(best_trial) if best_trial > 0 else "—"]
+		race_label.text = "最佳 %s" % time_text(best_trial) if best_trial > 0 else ""
 	else:
-		race_label.text = adventure_target()
-	if course.garden:
-		var distance := -ball.position.z
-		if distance < 213.0:
-			subtitle.text = "花园弯道 · 青色弹板会自动弹起"
-		elif distance < 434.0:
-			subtitle.text = "起伏工坊 · 看准横移积木的空档"
-		elif distance < 700.0:
-			subtitle.text = "左侧加速道 · 右侧常规道"
-		else:
-			subtitle.text = "弹跳冲刺 · 可用弹板提速，也可沿边通过"
-		var split_index := mini(sector_times.size() + 1, 4)
-		sector_label.text = "分段 %d / 4" % split_index
-		if not sector_times.is_empty():
-			var previous := sector_times[-2] if sector_times.size() > 1 else 0.0
-			sector_label.text += "    上段 %s" % time_text(sector_times[-1] - previous)
+		race_label.text = "限时 %s" % time_text(ADVENTURE_LIMITS[stage])
+	race_label.visible = not race_label.text.is_empty()
 	progress.value = clampf(-ball.position.z / course.goal_distance, 0.0, 1.0)
 	if lab_visible:
 		var backend := str(ProjectSettings.get_setting("physics/3d/physics_engine"))
@@ -521,17 +500,17 @@ func update_branch(distance: float, airborne := false) -> void:
 
 
 func update_bonus_label() -> void:
-	bonus_label.visible = is_adventure() and not main_menu_open
-	if not bonus_label.visible:
-		return
 	var effects := PackedStringArray()
-	for index in upgrades.size():
-		if upgrades[index] > 0:
-			effects.append("%s %d 级" % [UPGRADES[index], upgrades[index]])
-	var route_status := ""
-	if active and course.bonus_route != Vector3.ZERO:
-		route_status = "\n奖励路线已完成" if branch_cleared else "\n沿紫色支路可获得额外强化"
-	bonus_label.text = ("增益：" + (" / ".join(effects) if not effects.is_empty() else "无")) + route_status
+	if is_adventure():
+		for index in upgrades.size():
+			if upgrades[index] > 0:
+				effects.append("%s %d 级" % [UPGRADES[index], upgrades[index]])
+	var route := course.bonus_route
+	var distance := -ball.position.z
+	if is_adventure() and active and route != Vector3.ZERO and distance > route.x - 24.0 and distance < route.y + 20.0:
+		effects.append("奖励路线已完成" if branch_cleared else "紫色支路 · 额外强化")
+	bonus_label.text = "  /  ".join(effects)
+	bonus_label.visible = not effects.is_empty()
 
 
 func on_finish(body: Node3D) -> void:
@@ -644,12 +623,9 @@ func show_adventure_intro() -> void:
 	active = false
 	ball.freeze = true
 	touch.prepare(false)
-	show_panel(Course.TITLES[stage], ADVENTURE_STORIES[stage] + "\n" + adventure_target())
+	show_panel(Course.TITLES[stage], ADVENTURE_STORIES[stage] + "\n\n" + adventure_target() + "\n" + Course.HINTS[stage])
 	add_choice("出发  ·  回车", begin_adventure_stage)
-	add_choice("单图计时  ·  T", open_trial_picker)
-	add_choice("动物竞速  ·  C", open_race_picker)
-	if stage > 0:
-		add_choice("新开探险  ·  N", new_run.bind(true))
+	add_choice("主菜单", show_main_menu)
 
 
 func begin_adventure_stage() -> void:
@@ -968,8 +944,9 @@ func toggle_pause() -> void:
 			paused_velocities[racer] = [racer.linear_velocity, racer.angular_velocity]
 			racer.freeze = true
 	touch.prepare(false)
-	show_panel("已暂停", "")
+	show_panel("已暂停", Course.HINTS[stage])
 	add_choice("继续  ·  Esc", toggle_pause)
+	quality_button = add_choice(quality_caption(), toggle_graphics_quality)
 	add_choice("主菜单", show_main_menu)
 
 
@@ -1034,9 +1011,13 @@ func update_render_budget() -> void:
 		viewport.scaling_3d_scale = render_scale
 	if course.sun.shadow_enabled == economy:
 		course.sun.shadow_enabled = not economy
-	var caption := "画质：省电" if economy else "画质：流畅"
-	if quality_button.text != caption:
-		quality_button.text = caption
+	if is_instance_valid(quality_button) and quality_button.text != quality_caption():
+		quality_button.text = quality_caption()
+		quality_button.set_meta("desktop_caption", quality_button.text)
+
+
+func quality_caption() -> String:
+	return "画质：省电" if economy_enabled() else "画质：流畅"
 
 
 func create_hud() -> void:
@@ -1046,70 +1027,51 @@ func create_hud() -> void:
 	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var ui_theme := Theme.new()
-	ui_theme.default_font = UI_FONT
+	ui_theme.default_font = INTERFACE_FONT
 	hud.theme = ui_theme
 	layer.add_child(hud)
+	hud_card = PanelContainer.new()
+	hud_card.position = Vector2(28, 26)
+	hud_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_card.add_theme_stylebox_override("panel", panel_style(Color("#152a3ce8"), 22, 19))
+	hud.add_child(hud_card)
 	hud_top = VBoxContainer.new()
-	var top := hud_top
-	top.position = Vector2(34, 28)
-	top.add_theme_constant_override("separation", 7)
-	hud.add_child(top)
-	wordmark = label(top, "羊羊大闯关", 16, Color("#49384f"))
-	title = label(top, "", 35)
-	subtitle = label(top, "", 17, Color("#4a3e50"))
-	stats = label(top, "", 16, Color("#49384f"))
-	sector_label = label(top, "", 17, Color("#49384f"))
-	race_label = label(top, "", 26, Color("#49384f"))
+	hud_top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_top.add_theme_constant_override("separation", 9)
+	hud_card.add_child(hud_top)
+	title = hud_label(hud_top, "", Color("#e2eaf1"))
+	var telemetry := HBoxContainer.new()
+	telemetry.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	telemetry.add_theme_constant_override("separation", 22)
+	hud_top.add_child(telemetry)
+	speed_value = telemetry_value(telemetry, "速度 · 公里/时", Color("#ffde99"), true)
+	stats = telemetry_value(telemetry, "用时", Color("#ffffff"), true)
+	snack_value = telemetry_value(telemetry, "零食", Color("#b8dfd0"), false)
+	race_label = hud_label(hud_top, "", Color("#d8e5ed"))
 	progress = ProgressBar.new()
-	progress.custom_minimum_size = Vector2(0, 5)
+	progress.custom_minimum_size.y = 6
 	progress.max_value = 1.0
 	progress.show_percentage = false
-	progress.add_theme_stylebox_override("background", panel_style(Color("#34445c"), 2, 0))
-	progress.add_theme_stylebox_override("fill", panel_style(Color("#83e7d8"), 2, 0))
-	top.add_child(progress)
-	var telemetry := HBoxContainer.new()
-	telemetry.add_theme_constant_override("separation", 12)
-	top.add_child(telemetry)
-	speed_value = telemetry_card(telemetry, "速度 · 公里/时", Color("#19364b"), Color("#ffffff"))
-	snack_value = telemetry_card(telemetry, "零食 · 加速", Color("#234638"), Color("#c3f5b7"))
-	quality_button = Button.new()
-	quality_button.focus_mode = Control.FOCUS_NONE
-	quality_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	quality_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	quality_button.add_theme_stylebox_override("normal", panel_style(Color("#263d56"), 12, 12))
-	quality_button.pressed.connect(toggle_graphics_quality)
-	telemetry.add_child(quality_button)
-	pause_button = Button.new()
-	pause_button.focus_mode = Control.FOCUS_NONE
-	pause_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	pause_button.add_theme_stylebox_override("normal", panel_style(Color("#263d56"), 12, 12))
-	pause_button.pressed.connect(toggle_pause)
-	telemetry.add_child(pause_button)
-	bonus_label = label(top, "", 17, Color("#322445"))
+	progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	progress.add_theme_stylebox_override("background", panel_style(Color("#496070"), 3, 0))
+	progress.add_theme_stylebox_override("fill", panel_style(Color("#f5c87a"), 3, 0))
+	hud_top.add_child(progress)
+	bonus_label = hud_label(hud_top, "", Color("#f0dafa"))
 	bonus_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	lab = label(top, "", 15, Color("#a9edff"))
+	lab = hud_label(hud_top, "", Color("#a9edff"))
 	lab.hide()
-	footer = label(hud, "方向键 / WASD 移动    Shift 刹车    空格 跳跃    T 单图计时    C 动物竞速    N 新开一局", 17)
+	pause_button = Button.new()
+	pause_button.text = "暂停"
+	pause_button.focus_mode = Control.FOCUS_NONE
+	pause_button.add_theme_stylebox_override("normal", panel_style(Color("#152a3ce8"), 17, 12))
+	pause_button.pressed.connect(toggle_pause)
+	hud.add_child(pause_button)
+	pause_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	footer = label(hud, "方向键 / WASD 移动    Shift 刹车    空格 跳跃    Esc 暂停", 17)
 	footer.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	footer.position += Vector2(34, -31)
 	touch = TouchControls.new()
 	hud.add_child(touch)
-	quick_actions = HBoxContainer.new()
-	quick_actions.add_theme_constant_override("separation", 14)
-	hud.add_child(quick_actions)
-	for label_text in ["动物竞速", "单图计时"]:
-		var quick := Button.new()
-		quick.focus_mode = Control.FOCUS_NONE
-		quick.text = label_text
-		quick.custom_minimum_size = Vector2(132, 85)
-		quick.add_theme_font_size_override("font_size", 26)
-		quick.add_theme_stylebox_override("normal", panel_style(Color("#172733cf"), 14, 10))
-		quick_actions.add_child(quick)
-	quick_actions.get_child(0).pressed.connect(open_race_picker)
-	quick_actions.get_child(1).pressed.connect(open_trial_picker)
-	quick_actions.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	quick_actions.offset_top = 26
-	quick_actions.hide()
 	start_prompt = CenterContainer.new()
 	hud.add_child(start_prompt)
 	start_prompt.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -1157,20 +1119,24 @@ func create_hud() -> void:
 	resize_hud()
 
 
-func telemetry_card(parent: HBoxContainer, caption: String, background: Color, ink: Color) -> Label:
-	var card := PanelContainer.new()
-	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card.add_theme_stylebox_override("panel", panel_style(background, 18, 12))
-	parent.add_child(card)
+func hud_label(parent: Control, value: String, ink: Color) -> Label:
+	var item := label(parent, value, 20, ink)
+	item.add_theme_constant_override("outline_size", 0)
+	item.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return item
+
+
+func telemetry_value(parent: HBoxContainer, caption: String, ink: Color, featured: bool) -> Label:
 	var stack := VBoxContainer.new()
+	stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	stack.add_theme_constant_override("separation", 0)
-	card.add_child(stack)
-	var heading := label(stack, caption, 22, Color("#dce9ef"))
-	heading.add_theme_constant_override("outline_size", 0)
-	var value := label(stack, "0", 42, ink)
-	value.add_theme_constant_override("outline_size", 0)
-	value.custom_minimum_size.x = 110
+	stack.add_theme_constant_override("separation", 1)
+	parent.add_child(stack)
+	var heading := hud_label(stack, caption, Color("#b7c7d3"))
+	heading.set_meta("telemetry_caption", true)
+	var value := hud_label(stack, "0", ink)
+	if featured:
+		value.add_theme_font_override("font", UI_FONT)
 	return value
 
 
@@ -1185,36 +1151,32 @@ func resize_hud() -> void:
 	menu_title.offset_right = -menu_title.offset_left
 	start_number.add_theme_font_size_override("font_size", 142 if portrait else 110)
 	start_hint.add_theme_font_size_override("font_size", 46 if portrait else 32)
-	wordmark.add_theme_font_size_override("font_size", 47 if portrait else 29)
-	title.add_theme_font_size_override("font_size", 51 if portrait else 35)
-	subtitle.add_theme_font_size_override("font_size", 36 if portrait else 17)
-	subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if portrait else TextServer.AUTOWRAP_OFF
-	hud_top.size.x = 790 if portrait else 0
-	stats.add_theme_font_size_override("font_size", 35 if portrait else 22)
-	speed_value.add_theme_font_size_override("font_size", 70 if portrait else 46)
-	snack_value.add_theme_font_size_override("font_size", 40 if portrait else 26)
-	quality_button.add_theme_font_size_override("font_size", 32 if portrait else 20)
-	quality_button.custom_minimum_size.y = 116 if portrait else 46
-	pause_button.custom_minimum_size.y = quality_button.custom_minimum_size.y
-	pause_button.add_theme_font_size_override("font_size", 36 if portrait else 24)
-	bonus_label.add_theme_font_size_override("font_size", 29 if portrait else 18)
-	sector_label.add_theme_font_size_override("font_size", 32 if portrait else 18)
-	race_label.add_theme_font_size_override("font_size", 39 if portrait else 25)
+	hud_card.custom_minimum_size.x = 790 if portrait else 430
+	title.add_theme_font_size_override("font_size", 35 if portrait else 21)
+	stats.add_theme_font_size_override("font_size", 59 if portrait else 34)
+	speed_value.add_theme_font_size_override("font_size", 66 if portrait else 38)
+	snack_value.add_theme_font_size_override("font_size", 33 if portrait else 21)
+	race_label.add_theme_font_size_override("font_size", 31 if portrait else 20)
+	bonus_label.add_theme_font_size_override("font_size", 27 if portrait else 17)
+	for text: Label in hud_top.find_children("*", "Label", true, false):
+		if text.has_meta("telemetry_caption"):
+			text.add_theme_font_size_override("font_size", 30 if portrait else 16)
+	pause_button.offset_left = -171 if portrait else -130
+	pause_button.offset_right = -28
+	pause_button.offset_top = 26
+	pause_button.offset_bottom = 130 if portrait else 80
+	pause_button.add_theme_font_size_override("font_size", 34 if portrait else 21)
 	result_panel.custom_minimum_size.x = 880 if portrait else 470
-	quick_actions.offset_left = -410 if portrait else -310
-	quick_actions.offset_right = -26
-	for child in quick_actions.get_children():
-		child.custom_minimum_size = Vector2(183, 146) if portrait else Vector2(132, 85)
-		child.add_theme_font_size_override("font_size", 35 if portrait else 26)
 
 
 func label(parent: Control, value: String, size: int, color := Color("#41364a")) -> Label:
 	var item := Label.new()
 	item.text = value
+	item.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	item.add_theme_font_size_override("font_size", size)
 	item.add_theme_color_override("font_color", color)
 	item.add_theme_color_override("font_outline_color", Color("#fff7ed"))
-	item.add_theme_constant_override("outline_size", 3)
+	item.add_theme_constant_override("outline_size", 0)
 	parent.add_child(item)
 	return item
 
@@ -1244,7 +1206,7 @@ func show_panel(heading: String, detail: String) -> void:
 	overlay.show()
 
 
-func add_choice(text: String, callback: Callable, container: Container = null) -> void:
+func add_choice(text: String, callback: Callable, container: Container = null) -> Button:
 	var button := Button.new()
 	button.set_meta("desktop_caption", text)
 	button.text = text.get_slice("  ·  ", 0) if touch.touch_device else text
@@ -1261,6 +1223,7 @@ func add_choice(text: String, callback: Callable, container: Container = null) -
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var parent := container if container != null else choices
 	parent.add_child(button)
+	return button
 
 
 func _notification(what: int) -> void:
