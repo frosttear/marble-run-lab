@@ -28,6 +28,8 @@ const START_COUNTDOWN := 3.0
 const START_MESSAGE_TIME := 1.6
 const RADIUS := 0.42
 const JUMP_SPEED := 5.85
+const AIR_DRAG := 0.55
+const AIR_DRIVE_FACTOR := 0.22
 const JUMP_BUFFER := 0.15
 const COYOTE_TIME := 0.09
 const UPGRADES = ["灵活转向", "强力刹车", "轻盈起跳"]
@@ -74,6 +76,7 @@ var cat_visual: Node3D
 var jump_pending := 0.0
 var ground_grace := 0.0
 var takeoff_lock := 0.0
+var manual_jump_active := false
 var pad_contact := -1
 var fall_speed := 0.0
 var contact_ring := TorusMesh.new()
@@ -310,6 +313,8 @@ func _physics_process(delta: float) -> void:
 	var grounded := on_ground() and velocity.y < 1.2 and takeoff_lock <= 0.0
 	update_branch(distance, not grounded)
 	update_jump(delta, wants_hop, grounded, forward)
+	if manual_jump_active:
+		ball.apply_central_force(-planar * AIR_DRAG)
 	if grounded and lateral < width - RADIUS:
 		safe_position = ball.position + Vector3.UP * 0.065
 	var snack_bonus := snack_acceleration()
@@ -324,13 +329,15 @@ func _physics_process(delta: float) -> void:
 		ball.apply_central_force((-planar * brake_strength * grip).limit_length(44.0))
 	elif drive.length_squared() > 0 and planar.dot(drive.normalized()) < cap:
 		var power := 19.0 + upgrades[0] * 3.0
-		ball.apply_central_force(drive * power * snack_bonus * (1.0 if grounded else 0.38))
+		var drive_factor := AIR_DRIVE_FACTOR if manual_jump_active else (1.0 if grounded else 0.38)
+		ball.apply_central_force(drive * power * snack_bonus * drive_factor)
 
 
 func reset_jump() -> void:
 	jump_pending = 0.0
 	ground_grace = 0.0
 	takeoff_lock = 0.0
+	manual_jump_active = false
 	pad_contact = -1
 	fall_speed = 0.0
 
@@ -340,6 +347,7 @@ func update_jump(delta: float, pressed: bool, grounded: bool, forward: Vector3) 
 	takeoff_lock = maxf(0.0, takeoff_lock - delta)
 	ground_grace = COYOTE_TIME if grounded else maxf(0.0, ground_grace - delta)
 	if grounded:
+		manual_jump_active = false
 		if fall_speed > 3.3:
 			pulse_jump(0.64, true)
 		fall_speed = 0.0
@@ -353,9 +361,15 @@ func update_jump(delta: float, pressed: bool, grounded: bool, forward: Vector3) 
 		var push := course.spring_forward_impulse(ball.linear_velocity.dot(forward), 1.5)
 		launch(course.spring_launch_speed(JUMP_SPEED + 0.7), forward * push)
 	elif ground_grace > 0.0 and jump_pending > 0.0:
-		launch(JUMP_SPEED + upgrades[2] * 0.69, Vector3.ZERO)
+		launch(manual_jump_speed(), Vector3.ZERO)
+		manual_jump_active = true
 	if spring < 0:
 		pad_contact = -1
+
+
+func manual_jump_speed() -> float:
+	# The upgrade never exceeds +1.05 m/s, even with ranks from older saves.
+	return JUMP_SPEED + 1.05 * (1.0 - pow(0.66, upgrades[2]))
 
 
 func launch(up_speed: float, forward_impulse: Vector3) -> void:
@@ -560,14 +574,14 @@ func finish_stage() -> void:
 	else:
 		upgrade_pending = true
 		reward_remaining = 2 if branch_cleared else 1
-		reward_strength = 2 if branch_cleared else 1
+		reward_strength = 1
 		save_adventure()
 		show_upgrade_picker()
 
 
 func show_upgrade_picker() -> void:
 	var detail := "选一个强化，继续下一关。"
-	if reward_strength > 1:
+	if reward_remaining > 1 or reward_strength > 1:
 		detail = "奖励路线完成！还可选 %d 次，每次升 %d 级。" % [reward_remaining, reward_strength]
 	show_panel("本关用时  " + time_text(splits[-1]), detail)
 	for index in UPGRADES.size():
@@ -694,7 +708,7 @@ func read_adventure() -> void:
 	run_seed = int(save.get_value("adventure", "seed", GARDEN_TRIAL_SEED))
 	upgrade_pending = pending
 	reward_strength = clampi(int(save.get_value("adventure", "reward_strength", 1)), 1, 2) if pending else 1
-	reward_remaining = clampi(int(save.get_value("adventure", "reward_remaining", 1)), 1, reward_strength) if pending else 0
+	reward_remaining = clampi(int(save.get_value("adventure", "reward_remaining", 1)), 1, 2) if pending else 0
 	splits.assign(times)
 	upgrades.assign(perks)
 	snack_count = clampi(int(save.get_value("adventure", "snacks", 0)), 0, 10)

@@ -23,6 +23,7 @@ const PALETTES = [Color("#51e6cf"), Color("#ffaa70"), Color("#ada5ff"), Color("#
 const DANGER = Color("#e07873")
 const BUMPERS = [Color("#e88886"), Color("#f3c46c"), Color("#81c1aa"), Color("#8ebce5"), Color("#b7a1d7")]
 const WIDTH := 8.0
+const AIR_WALL_HEIGHT := Garden.WALL_HEIGHT
 const BOOST = Color("#bdff73")
 const FINISH = Color("#fff3a2")
 
@@ -94,6 +95,7 @@ func build(stage: int, run_seed: int) -> void:
 		6:
 			build_lighthouse(phase, rng)
 	build_bonus_route(stage)
+	build_air_balloons(stage)
 	platform_lights(stage)
 	if stage != 0:
 		build_pickups(stage)
@@ -374,7 +376,7 @@ func build_ribbon(start: float, end: float, edge: Callable, material: Material, 
 		for side: float in [-1, 1]:
 			var front: Vector3 = edge.call(z, side)
 			var back: Vector3 = edge.call(next, side)
-			snow_quad(rails, front - Vector3.UP, back - Vector3.UP, back + Vector3.UP * 6, front + Vector3.UP * 6)
+			snow_quad(rails, front - Vector3.UP, back - Vector3.UP, back + Vector3.UP * AIR_WALL_HEIGHT, front + Vector3.UP * AIR_WALL_HEIGHT)
 			if i % 3 == 0:
 				var post := toy_block(self, Vector3(0.42, 0.64, 0.55), Color("#3f535f") if coastal else Color("#727ba7"), false)
 				post.position = front + Vector3.UP * 0.25
@@ -633,6 +635,47 @@ func add_boost_pad(z: float, floor_y: float, x: float, width: float) -> void:
 	boosts.append(sensor(Vector3(x, floor_y + 0.65, -z), Vector3(width, 1.4, 2.4)))
 
 
+func build_air_balloons(stage: int) -> void:
+	# Each entry is a distance and its road height. These are away from
+	# spring-to-hurdle jumps so a marked spring line remains useful.
+	var placements := [
+		[Vector2(112, 0), Vector2(200, 0), Vector2(568, 0), Vector2(625, 0), Vector2(882, 0)],
+		[Vector2(35, 0), Vector2(124, 0), Vector2(208, 2.8), Vector2(463, 0), Vector2(614, 0)],
+		[Vector2(44, 0), Vector2(206, 4.6), Vector2(366, 0), Vector2(422, 0), Vector2(663, 0)],
+		[Vector2(82, 0), Vector2(191, 3.2), Vector2(372, 0), Vector2(512, 2.2), Vector2(701, 0)],
+		[Vector2(61, 0), Vector2(250, 3.8), Vector2(419, 0), Vector2(581, 2.4), Vector2(706, 0)],
+		[Vector2(58, 0), Vector2(232, 0), Vector2(416, 0), Vector2(595, 0), Vector2(756, 0)],
+		[Vector2(66, 0), Vector2(266, 4), Vector2(484, 0), Vector2(716, 5.2), Vector2(826, 5.2)]
+	]
+	var mesh := SphereMesh.new()
+	mesh.radius = 0.49
+	mesh.height = 0.98
+	mesh.radial_segments = 16
+	mesh.rings = 8
+	var collider := SphereShape3D.new()
+	collider.radius = mesh.radius
+	var palette := [make_material(Color("#ee826a"), false), make_material(Color("#eab95f"), false)]
+	for i in placements[stage].size():
+		var spot: Vector2 = placements[stage][i]
+		var floor_y := Garden.height(spot.x) if stage == 0 else (snow_height(spot.x) if snowy else spot.y)
+		var tint: Material = palette[i % palette.size()]
+		var side := -1.0 if i % 2 == 0 else 1.0
+		for offset in [0.0, side * 1.24]:
+			var body := StaticBody3D.new()
+			body.position = Vector3(center_at(spot.x) + offset, floor_y + 2.18, -spot.x)
+			add_child(body)
+			var hit := CollisionShape3D.new()
+			hit.shape = collider
+			body.add_child(hit)
+			var visual := MeshInstance3D.new()
+			visual.mesh = mesh
+			visual.material_override = tint
+			visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			body.add_child(visual)
+			var knot := box(body, Vector3(0.11, 0.16, 0.11), Color("#f1dec2"), false)
+			knot.position.y = -0.52
+
+
 func build_bonus_route(stage: int) -> void:
 	# Start, end, and side. The garden uses its existing divided left lane.
 	var routes := [Vector3(458, 534, -1), Vector3(315, 342, 1), Vector3(365, 385, -1),
@@ -797,8 +840,8 @@ func track(x: float, start: float, end: float, low: float, high: float, width: f
 		var edge := StaticBody3D.new()
 		edge.add_to_group("course_wall")
 		slab.add_child(edge)
-		edge.position = Vector3(side * (width / 2 + 0.14), 2.5, 0)
-		add_box_collision(edge, Vector3(0.76, 7.0, length + 0.40))
+		edge.position = Vector3(side * (width / 2 + 0.14), (AIR_WALL_HEIGHT - 1.0) * 0.5 + 0.27, 0)
+		add_box_collision(edge, Vector3(0.76, AIR_WALL_HEIGHT + 1.0, length + 0.40))
 		for i in range(count):
 			var color_index := 0 if coastal else posmod(roundi(start) + i + (2 if side > 0 else 0), BUMPERS.size())
 			var at := Vector3(side * (width / 2 + 0.37), 0.64, -length / 2 + (i + 0.5) * span)

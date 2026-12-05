@@ -54,16 +54,16 @@ func check_features() -> void:
 	game.stage_time = 96.0
 	game.finish_stage()
 	game.pick_upgrade(0)
-	if game.stage != 0 or game.reward_remaining != 1 or game.upgrades[0] != 2:
-		fail("the first reward must apply two levels and leave another pick")
+	if game.stage != 0 or game.reward_remaining != 1 or game.upgrades[0] != 1:
+		fail("the first reward must apply one level and leave another pick")
 		return
 	game.resume_adventure()
-	if game.reward_remaining != 1 or game.reward_strength != 2 or game.upgrades[0] != 2:
+	if game.reward_remaining != 1 or game.reward_strength != 1 or game.upgrades[0] != 1:
 		fail("unfinished reward must survive saving and returning")
 		return
 	game.pick_upgrade(2)
 	game.update_bonus_label()
-	if game.stage != 1 or game.upgrades != [2, 0, 2] or not game.bonus_label.text.contains("轻盈起跳 2 级"):
+	if game.stage != 1 or game.upgrades != [1, 0, 1] or not game.bonus_label.text.contains("轻盈起跳 1 级"):
 		fail("chosen ranks must carry into the next stage and appear in the HUD")
 		return
 	game.start_trial(1)

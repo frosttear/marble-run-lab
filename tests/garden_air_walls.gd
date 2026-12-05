@@ -18,7 +18,7 @@ func setup() -> void:
 	# Straight, curved, sloped and widening sections, including chunk seams.
 	for distance: float in [12.4, 55.0, 115.0, 132.5, 295.0, 435.0, 475.0, 595.0, 655.0, 835.0, 908.0]:
 		for side: float in [-1.0, 1.0]:
-			for height: float in [0.45, 2.1]:
+			for height: float in [0.45, 2.1, 8.2]:
 				var body := RigidBody3D.new()
 				body.collision_layer = 2
 				body.collision_mask = 1

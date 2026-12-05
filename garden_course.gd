@@ -34,6 +34,7 @@ const CENTERS := [
 ]
 const WIDTH := 5.2
 const STEP := 2.5
+const WALL_HEIGHT := 10.0
 const WALL_INSET := 0.32
 const WALL_DEPTH := 1.0
 const WALL_OVERLAP := 0.16
@@ -292,7 +293,7 @@ func add_air_wall(parent: StaticBody3D, front: Vector3, back: Vector3, side: flo
 		var inner := endpoint - Vector3.RIGHT * side * WALL_INSET
 		var outer := inner + Vector3.RIGHT * side * WALL_DEPTH
 		points.append_array([inner - Vector3.UP, outer - Vector3.UP,
-			inner + Vector3.UP * 6.0, outer + Vector3.UP * 6.0])
+			inner + Vector3.UP * WALL_HEIGHT, outer + Vector3.UP * WALL_HEIGHT])
 	wall.points = points
 	var collider := CollisionShape3D.new()
 	collider.shape = wall

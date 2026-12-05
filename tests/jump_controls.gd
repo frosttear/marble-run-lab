@@ -15,6 +15,17 @@ func _initialize() -> void:
 func setup() -> void:
 	game = load("res://main.tscn").instantiate()
 	root.add_child(game)
+	var base: float = game.manual_jump_speed()
+	game.upgrades[2] = 1
+	var first: float = game.manual_jump_speed()
+	game.upgrades[2] = 2
+	var second_gain: float = game.manual_jump_speed() - first
+	game.upgrades[2] = 20
+	if second_gain <= 0.0 or second_gain >= first - base or game.manual_jump_speed() > base + 1.05:
+		printerr("FAIL: jump upgrade must give diminishing returns with a capped maximum")
+		quit(1)
+		return
+	game.upgrades[2] = 0
 	game.begin_adventure_stage()
 	physics_frame.connect(step)
 
