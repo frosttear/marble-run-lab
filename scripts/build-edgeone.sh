@@ -44,20 +44,25 @@ gzip -9nc "$scratch/index.wasm" > "$scratch/$wasm_asset"
 if [[ "$browser_cache" == false ]]; then
   rm "$scratch/index.wasm"
 fi
-cp web/edgeone-wasm.js edgeone.json "$scratch/"
-sed -i '/<script src="index.js"><\/script>/i\  <script src="edgeone-wasm.js" data-wasm="__WASM_ASSET__" data-cache="__BROWSER_CACHE__"></script>' "$scratch/index.html"
-sed -i "s|__WASM_ASSET__|$wasm_asset|; s|__BROWSER_CACHE__|$browser_cache|" "$scratch/index.html"
-grep -Fq "data-wasm=\"$wasm_asset\"" "$scratch/index.html"
+loader_hash=$(sha256sum web/edgeone-wasm.js | cut -d ' ' -f 1)
+loader_asset="engine/$loader_hash.js"
+cp web/edgeone-wasm.js "$scratch/$loader_asset"
+cp edgeone.json "$scratch/"
+sed -i '/<script src="index.js"><\/script>/i\  <script src="__WASM_LOADER__" data-wasm="__WASM_ASSET__" data-cache="__BROWSER_CACHE__"></script>' "$scratch/index.html"
+sed -i "s|__WASM_LOADER__|$loader_asset|; s|__WASM_ASSET__|$wasm_asset|; s|__BROWSER_CACHE__|$browser_cache|" "$scratch/index.html"
+grep -Fq "src=\"$loader_asset\" data-wasm=\"$wasm_asset\"" "$scratch/index.html"
 
-for file in "$scratch"/index.* "$scratch"/edgeone{.json,-wasm.js} "$scratch/$wasm_asset"; do
+for file in "$scratch"/index.* "$scratch/edgeone.json" "$scratch/$loader_asset" "$scratch/$wasm_asset"; do
   if [[ "$browser_cache" == false && $(wc -c < "$file") -ge 25000000 ]]; then
     echo "EdgeOne file limit exceeded: $file" >&2
     exit 1
   fi
 done
-find "$output/engine" -maxdepth 1 -type f -name '*.wasm.bin' -delete
-if [[ -f "$output/index.wasm.bin" ]]; then
-  rm "$output/index.wasm.bin"
-fi
-cp "$scratch"/index.* "$scratch"/edgeone{.json,-wasm.js} "$output/"
-cp "$scratch/$wasm_asset" "$output/$wasm_asset"
+find "$output/engine" -maxdepth 1 -type f \( -name '*.wasm.bin' -o -name '*.js' \) -delete
+for legacy in index.wasm.bin edgeone-wasm.js; do
+  if [[ -f "$output/$legacy" ]]; then
+    rm "$output/$legacy"
+  fi
+done
+cp "$scratch"/index.* "$scratch/edgeone.json" "$output/"
+cp "$scratch/$wasm_asset" "$scratch/$loader_asset" "$output/engine/"

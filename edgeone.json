@@ -1,7 +1,7 @@
 {
   "headers": [
     {
-      "source": "/engine/*.wasm.bin",
+      "source": "/engine/*",
       "headers": [
         { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
       ]
