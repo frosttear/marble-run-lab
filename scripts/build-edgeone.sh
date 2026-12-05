@@ -2,6 +2,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+output=build/edgeone
+browser_cache=false
+if [[ ${1:-} == --github-pages ]]; then
+  output=build/web
+  browser_cache=true
+fi
+
 version=${GODOT_VERSION:-4.6.1}
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
@@ -32,21 +39,25 @@ test -s "$scratch/index.wasm"
 test -s "$scratch/index.pck"
 wasm_hash=$(sha256sum "$scratch/index.wasm" | cut -d ' ' -f 1)
 wasm_asset="engine/$wasm_hash.wasm.bin"
-mkdir -p "$scratch/engine" build/edgeone/engine
+mkdir -p "$scratch/engine" "$output/engine"
 gzip -9nc "$scratch/index.wasm" > "$scratch/$wasm_asset"
-rm "$scratch/index.wasm"
+if [[ "$browser_cache" == false ]]; then
+  rm "$scratch/index.wasm"
+fi
 cp web/edgeone-wasm.js edgeone.json "$scratch/"
-sed -i '/<script src="index.js"><\/script>/i\  <script src="edgeone-wasm.js" data-wasm="__WASM_ASSET__"></script>' "$scratch/index.html"
-sed -i "s|__WASM_ASSET__|$wasm_asset|" "$scratch/index.html"
+sed -i '/<script src="index.js"><\/script>/i\  <script src="edgeone-wasm.js" data-wasm="__WASM_ASSET__" data-cache="__BROWSER_CACHE__"></script>' "$scratch/index.html"
+sed -i "s|__WASM_ASSET__|$wasm_asset|; s|__BROWSER_CACHE__|$browser_cache|" "$scratch/index.html"
 grep -Fq "data-wasm=\"$wasm_asset\"" "$scratch/index.html"
 
 for file in "$scratch"/index.* "$scratch"/edgeone{.json,-wasm.js} "$scratch/$wasm_asset"; do
-  if [[ $(wc -c < "$file") -ge 25000000 ]]; then
+  if [[ "$browser_cache" == false && $(wc -c < "$file") -ge 25000000 ]]; then
     echo "EdgeOne file limit exceeded: $file" >&2
     exit 1
   fi
 done
-find build/edgeone/engine -maxdepth 1 -type f -name '*.wasm.bin' -delete
-rm -f build/edgeone/index.wasm.bin
-cp "$scratch"/index.* "$scratch"/edgeone{.json,-wasm.js} build/edgeone/
-cp "$scratch/$wasm_asset" "build/edgeone/$wasm_asset"
+find "$output/engine" -maxdepth 1 -type f -name '*.wasm.bin' -delete
+if [[ -f "$output/index.wasm.bin" ]]; then
+  rm "$output/index.wasm.bin"
+fi
+cp "$scratch"/index.* "$scratch"/edgeone{.json,-wasm.js} "$output/"
+cp "$scratch/$wasm_asset" "$output/$wasm_asset"

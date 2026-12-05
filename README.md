@@ -87,6 +87,6 @@ python3 -m http.server 8000 --directory build/web
 
 ### EdgeOne Pages 免费版
 
-导入本仓库时选择自定义框架，根目录填 `./`，安装命令填 `true`，构建命令填 `bash scripts/build-edgeone.sh`，输出目录填 `build/edgeone`。脚本默认使用 Godot 4.6.1，环境变量可以留空。它会压缩 WASM，再由浏览器解压，以满足托管的单文件大小限制。压缩引擎文件以内容哈希命名，并在 EdgeOne 上启用长缓存。游戏更新后，引擎内容相同便可复用缓存。
+导入本仓库时选择自定义框架，根目录填 `./`，安装命令填 `true`，构建命令填 `bash scripts/build-edgeone.sh`，输出目录填 `build/edgeone`。脚本默认使用 Godot 4.6.1，环境变量可以留空。它会压缩 WASM，再由浏览器解压，以满足托管的单文件大小限制。压缩引擎文件以内容哈希命名，并在 EdgeOne 上启用长缓存。游戏更新后，引擎内容相同便可复用缓存。GitHub Pages 构建使用同一个压缩引擎文件，并用浏览器 Cache Storage 跨版本复用。缓存不可用时会正常下载。
 
 也可以在本地运行同一脚本，使用 EdgeOne 的直接上传功能发布 `build/edgeone`。确保部署根目录包含 `index.html`。
