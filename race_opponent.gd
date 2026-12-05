@@ -2,6 +2,7 @@ extends RigidBody3D
 
 const Garden := preload("res://garden_course.gd")
 const Course := preload("res://course.gd")
+const MAPLE_FACE_SHADER := preload("res://art/maple-face.gdshader")
 const RACER_NAME := "仔仔"
 enum Animal { DOG, CAT, RABBIT, BEAR, FOX, PANDA, MOUSE }
 
@@ -224,9 +225,13 @@ func build_animal(animal: Animal, coat_color: Color) -> void:
 	sphere = SphereMesh.new()
 	sphere.radial_segments = 14
 	sphere.rings = 7
+	if animal == Animal.DOG:
+		build_teddy()
+		return
 	var coat := paint(coat_color.to_html(false))
 	var marks := paint("#fae2b6")
 	var ink := paint("#403338")
+	var head: Material = coat
 	if animal == Animal.CAT:
 		var shading := Gradient.new()
 		shading.offsets = PackedFloat32Array([0.0, 0.34, 0.72, 1.0])
@@ -239,22 +244,26 @@ func build_animal(animal: Animal, coat_color: Color) -> void:
 		coat.albedo_color = Color.WHITE
 		coat.albedo_texture = fur
 		marks.albedo_color = Color("#f6f7fa")
+		var face := ShaderMaterial.new()
+		face.shader = MAPLE_FACE_SHADER
+		face.set_shader_parameter("face_albedo", load("res://art/maple-face.webp") as Texture2D)
+		head = face
 	piece(Vector3(0, -0.04, -0.12), Vector3(0.89, 0.86, 0.85), coat)
-	piece(Vector3(0, 0.13, 0.54), Vector3(0.60, 0.56, 0.51), coat)
-	piece(Vector3(0, -0.20, 0.81), Vector3(0.39, 0.29, 0.28), marks)
-	piece(Vector3(0, -0.087, 1.065), Vector3(0.125, 0.072, 0.044), ink)
+	piece(Vector3(0, 0.13, 0.54), Vector3(0.60, 0.56, 0.51), head)
 	if animal == Animal.CAT:
 		piece(Vector3(0, -0.34, 0.48), Vector3(0.43, 0.40, 0.35), marks)
 		for side: float in [-1.0, 1.0]:
 			var ruff := piece(Vector3(side * 0.29, -0.14, 0.46), Vector3(0.28, 0.39, 0.34), coat)
 			ruff.rotation.z = side * 0.42
+	else:
+		piece(Vector3(0, -0.20, 0.81), Vector3(0.39, 0.29, 0.28), marks)
+		piece(Vector3(0, -0.087, 1.065), Vector3(0.125, 0.072, 0.044), ink)
 	var ear_size := Vector3(0.18, 0.21, 0.12)
 	match animal:
 		Animal.RABBIT: ear_size = Vector3(0.18, 0.56, 0.13)
 		Animal.BEAR, Animal.PANDA: ear_size = Vector3(0.25, 0.23, 0.16)
 		Animal.MOUSE: ear_size = Vector3(0.32, 0.29, 0.12)
 		Animal.FOX: ear_size = Vector3(0.20, 0.29, 0.15)
-		Animal.DOG: ear_size = Vector3(0.18, 0.34, 0.12)
 	for side: float in [-1.0, 1.0]:
 		var ear_at := Vector3(side * 0.40, 0.66, 0.54)
 		if animal == Animal.CAT or animal == Animal.FOX:
@@ -274,7 +283,8 @@ func build_animal(animal: Animal, coat_color: Color) -> void:
 			ear.rotation.z = -side * 0.35
 		if animal == Animal.PANDA:
 			piece(Vector3(side * 0.205, 0.22, 0.94), Vector3(0.18, 0.19, 0.09), ink)
-		piece(Vector3(side * 0.205, 0.22, 1.00), Vector3(0.061, 0.075, 0.041), ink)
+		if animal != Animal.CAT:
+			piece(Vector3(side * 0.205, 0.22, 1.00), Vector3(0.061, 0.075, 0.041), ink)
 		piece(Vector3(side * 0.245, -0.52, 0.59), Vector3(0.18, 0.14, 0.19), marks)
 	var tail_size := Vector3(0.19, 0.39, 0.18)
 	match animal:
@@ -284,6 +294,29 @@ func build_animal(animal: Animal, coat_color: Color) -> void:
 		Animal.FOX: tail_size = Vector3(0.29, 0.55, 0.26)
 	var tail := piece(Vector3(0.65, -0.19, -0.48), tail_size, coat if animal == Animal.CAT else marks)
 	tail.rotation.z = -0.76
+
+
+func build_teddy() -> void:
+	var coat := paint("#925230")
+	var curls := paint("#a86942")
+	var muzzle := paint("#b67b55")
+	var ink := paint("#33231f")
+	piece(Vector3(0, -0.06, -0.12), Vector3(0.89, 0.83, 0.85), coat)
+	piece(Vector3(0, 0.19, 0.54), Vector3(0.64, 0.55, 0.52), coat)
+	piece(Vector3(0, -0.15, 0.89), Vector3(0.36, 0.24, 0.26), muzzle)
+	piece(Vector3(0, -0.055, 1.105), Vector3(0.14, 0.085, 0.045), ink)
+	for side: float in [-1.0, 1.0]:
+		var ear := piece(Vector3(side * 0.56, 0.07, 0.52), Vector3(0.25, 0.49, 0.28), coat)
+		ear.rotation.z = side * 0.19
+		piece(Vector3(side * 0.225, 0.24, 1.0), Vector3(0.075, 0.087, 0.052), ink)
+		piece(Vector3(side * 0.25, -0.53, 0.66), Vector3(0.21, 0.16, 0.20), curls)
+		for i in 4:
+			var y := 0.36 - i * 0.19
+			piece(Vector3(side * (0.62 + 0.035 * sin(i)), y, 0.67), Vector3(0.16, 0.16, 0.15), curls)
+	for i in 7:
+		var angle := i * TAU / 7.0
+		piece(Vector3(cos(angle) * 0.37, 0.53 + sin(angle) * 0.16, 0.70), Vector3(0.22, 0.22, 0.19), curls)
+	piece(Vector3(0.58, -0.14, -0.53), Vector3(0.24, 0.30, 0.23), curls).rotation.z = -0.7
 
 
 func piece(at: Vector3, radii: Vector3, material: Material) -> MeshInstance3D:

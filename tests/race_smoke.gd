@@ -96,6 +96,9 @@ func check_result() -> void:
 	if game.active or game.player_place != game.race_racers.size() or not game.overlay.visible:
 		fail("finish position or result panel did not lock")
 		return
+	if not game.race_result_backdrop.is_visible_in_tree() or not game.race_result_art.texture:
+		fail("the finish board must display the course illustration")
+		return
 	if not game.choices.find_children("*", "Label", true, false).any(func(item: Label): return game.player_racer_name in item.text):
 		fail("the result must show the player's selected character")
 		return

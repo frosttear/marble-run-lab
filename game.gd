@@ -95,6 +95,10 @@ var hud_card: PanelContainer
 var hud_top: VBoxContainer
 var shortcuts_visible := true
 var result_panel: PanelContainer
+var race_standings: VBoxContainer
+var race_result_backdrop: ColorRect
+var race_result_ambient: TextureRect
+var race_result_art: TextureRect
 var camera: Camera3D
 var world: WorldEnvironment
 var active := false
@@ -232,6 +236,10 @@ func load_stage() -> void:
 	previous_velocity = Vector3.ZERO
 	update_camera(1.0)
 	overlay.hide()
+	race_result_backdrop.hide()
+	race_result_art.texture = null
+	race_result_ambient.texture = null
+	race_standings = null
 	title.text = "%d/%d  ·  %s" % [stage + 1, Course.TITLES.size(), Course.TITLES[stage]] if is_adventure() else Course.TITLES[stage]
 	if is_adventure():
 		if upgrade_pending:
@@ -770,7 +778,7 @@ func set_starting_grid() -> void:
 	colors.shuffle()
 	colors.push_front(Color("#edf1f7"))
 	colors.push_front(Color("#ef965e"))
-	var introductions := ["大姨家的狗狗", "菜菜家的长毛高地猫", "喜欢蹦蹦跳的兔子", "过弯很稳的小熊",
+	var introductions := ["大姨家的棕色泰迪", "菜菜家的长毛高地猫", "喜欢蹦蹦跳的兔子", "过弯很稳的小熊",
 		"爱找近路的狐狸", "跑一路吃一路的熊猫", "最爱钻小缝的小鼠"]
 	var grid := [Vector2(-1.65, 0), Vector2(1.65, 0), Vector2(-2.6, 1.55),
 		Vector2(-1.3, 1.55), Vector2(0, 1.55), Vector2(1.3, 1.55), Vector2(2.6, 1.55)]
@@ -820,64 +828,95 @@ func finish_race() -> void:
 			return projected[a] < projected[b]
 		return a.get_index() < b.get_index())
 	show_panel("第 %d 名    %s" % [player_place, time_text(stage_time)], Course.TITLES[stage] + " · 完赛榜")
-	var portrait := get_viewport().get_visible_rect().size.y > get_viewport().get_visible_rect().size.x
-	var podium := HBoxContainer.new()
-	podium.add_theme_constant_override("separation", 9)
-	choices.add_child(podium)
-	var standings := GridContainer.new()
-	standings.columns = 2
-	standings.add_theme_constant_override("h_separation", 9)
-	standings.add_theme_constant_override("v_separation", 5)
-	choices.add_child(standings)
+	race_result_backdrop.color = Course.HORIZON[stage].darkened(0.82)
+	race_result_art.texture = load("res://art/race-results/%02d.webp" % (stage + 1)) as Texture2D
+	race_result_ambient.texture = race_result_art.texture
+	race_result_backdrop.show()
+	result_panel.add_theme_stylebox_override("panel", panel_style(Color("#101e30f5"), 20, 19))
+	for heading: Label in choices.get_children():
+		heading.add_theme_color_override("font_color", Color("#f2f5ff"))
+	race_standings = VBoxContainer.new()
+	race_standings.add_theme_constant_override("separation", 5)
+	choices.add_child(race_standings)
 	sorted.insert(player_place - 1, null)
-	var display_order := [2, 1, 3]
-	display_order.append_array(range(4, sorted.size() + 1))
-	for rank in display_order:
-		var opponent: RaceOpponent = sorted[rank - 1]
+	for i in sorted.size():
+		var opponent: RaceOpponent = sorted[i]
 		var is_player := opponent == null
 		var racer_name := player_racer_name if is_player else opponent.racer_name
 		var simulated := projected.has(opponent)
 		var result_time := stage_time if is_player else projected.get(opponent, opponent.finish_time) as float
-		var time_display := time_text(result_time) + ("  模拟" if simulated else "")
-		add_finish_entry(podium if rank <= 3 else standings, rank, racer_name, time_display, is_player, portrait)
-	add_choice("再跑一次  ·  R", start_race.bind(stage, race_difficulty))
-	add_choice("选择比赛  ·  C", open_race_picker)
+		var racer_color := player_marker_color if is_player else opponent.marker_color
+		add_finish_entry(i + 1, racer_name, time_text(result_time), simulated, racer_color, is_player)
+	var actions := HBoxContainer.new()
+	actions.add_theme_constant_override("separation", 10)
+	choices.add_child(actions)
+	add_choice("再跑一次  ·  R", start_race.bind(stage, race_difficulty), actions).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	add_choice("选择比赛  ·  C", open_race_picker, actions).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	resize_race_results(get_viewport().get_visible_rect().size)
 
 
-func add_finish_entry(parent: Container, rank: int, racer_name: String, time_display: String, is_player: bool, portrait: bool) -> void:
+func add_finish_entry(rank: int, racer_name: String, time_display: String, simulated: bool, racer_color: Color, is_player: bool) -> void:
 	var card := PanelContainer.new()
-	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card.size_flags_vertical = Control.SIZE_SHRINK_END
-	var tint := Color("#faf5ed")
-	match rank:
-		1: tint = Color("#ffe4a1")
-		2: tint = Color("#e0e8f3")
-		3: tint = Color("#f3d2bc")
-	var style := panel_style(tint, 12, 7 if rank <= 3 else 4)
+	var tint := Color("#23354d") if rank % 2 else Color("#1c2d44")
+	var award_colors := [Color("#ffcf69"), Color("#ccddf5"), Color("#efae82")]
+	var rank_color: Color = award_colors[rank - 1] if rank <= 3 else Color("#c4d2e4")
+	var style := panel_style(Color("#45365e") if is_player else tint, 10, 0)
+	style.content_margin_left = 14
+	style.content_margin_right = 14
 	if is_player:
-		style.set_border_width_all(3)
-		style.border_color = Color("#8059aa")
+		style.set_border_width_all(2)
+		style.border_color = Color("#ba93ee")
 	card.add_theme_stylebox_override("panel", style)
-	parent.add_child(card)
-	var name_display := racer_name + " · 你" if is_player else racer_name
+	race_standings.add_child(card)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 13)
+	card.add_child(row)
+	var place := label(row, str(rank), 28, rank_color)
+	place.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var badge := Control.new()
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if rank <= 3:
-		var stack := VBoxContainer.new()
-		stack.add_theme_constant_override("separation", 0)
-		card.add_child(stack)
-		var badge := Control.new()
-		badge.custom_minimum_size.y = (68 if portrait else 45) if rank == 1 else (54 if portrait else 35)
-		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		badge.draw.connect(draw_finish_badge.bind(badge, rank))
-		stack.add_child(badge)
-		label(stack, name_display, 34 if portrait else 22).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		label(stack, time_display, 27 if portrait else 16).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	else:
-		var row := HBoxContainer.new()
-		card.add_child(row)
-		var detail_size := 27 if portrait else 16
-		label(row, str(rank), detail_size, Color("#705d84"))
-		label(row, name_display, detail_size).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		label(row, time_display, detail_size)
+	row.add_child(badge)
+	var swatch := Panel.new()
+	swatch.add_theme_stylebox_override("panel", panel_style(racer_color, 12, 0))
+	swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(swatch)
+	label(row, racer_name + " · 你" if is_player else racer_name, 28, Color("#ffffff")).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label(row, time_display, 28, Color("#ffffff")).horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	label(row, "模拟" if simulated else "", 18, Color("#bdcde1")).horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+
+
+func resize_race_results(dimensions: Vector2) -> void:
+	var portrait := dimensions.y > dimensions.x
+	var tall := portrait and dimensions.y >= 1600.0
+	var art_height := minf(dimensions.x * 0.62, maxf(0.0, dimensions.y - (1180.0 if tall else 925.0))) if portrait else 0.0
+	race_result_ambient.visible = not portrait
+	race_result_art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED if portrait else TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	race_result_art.offset_left = 0.0 if portrait else dimensions.x * 0.57 + 9.0
+	race_result_art.offset_right = 0.0 if portrait else -24.0
+	race_result_art.offset_bottom = art_height - dimensions.y if portrait else 0.0
+	overlay.offset_top = art_height
+	overlay.offset_right = 0.0 if portrait else -dimensions.x * 0.43
+	result_panel.custom_minimum_size.x = dimensions.x * (0.93 if portrait else 0.52)
+	choices.get_child(0).add_theme_font_size_override("font_size", 59 if tall else 37)
+	choices.get_child(1).add_theme_font_size_override("font_size", 39 if tall else 24)
+	var font_size := 53 if tall else (43 if portrait else 30)
+	for card: PanelContainer in race_standings.get_children():
+		card.custom_minimum_size.y = 100 if tall else (73 if portrait else 48)
+		var row: HBoxContainer = card.get_child(0)
+		row.get_child(0).custom_minimum_size.x = 72 if portrait else 47
+		row.get_child(1).custom_minimum_size = Vector2.ONE * (74 if tall else (58 if portrait else 38))
+		row.get_child(2).custom_minimum_size = Vector2.ONE * (25 if portrait else 16)
+		row.get_child(4).custom_minimum_size.x = 170 if portrait else 105
+		row.get_child(5).custom_minimum_size.x = 134 if portrait else 70
+		for column in [0, 3, 4, 5]:
+			var text: Label = row.get_child(column)
+			text.add_theme_font_size_override("font_size", roundi(font_size * 0.68) if column == 5 else font_size)
+	var actions: HBoxContainer = choices.get_child(-1)
+	for button: Button in actions.get_children():
+		button.custom_minimum_size.y = 104 if tall else (74 if portrait else 55)
+		button.add_theme_font_size_override("font_size", 38 if tall else (30 if portrait else 24))
 
 
 func draw_finish_badge(badge: Control, rank: int) -> void:
@@ -1312,6 +1351,24 @@ func create_hud() -> void:
 	hud.add_child(menu_title)
 	menu_title.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	menu_title.hide()
+	race_result_backdrop = ColorRect.new()
+	race_result_backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.add_child(race_result_backdrop)
+	race_result_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	race_result_backdrop.hide()
+	race_result_ambient = TextureRect.new()
+	race_result_ambient.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	race_result_ambient.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	race_result_ambient.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	race_result_ambient.modulate.a = 0.23
+	race_result_backdrop.add_child(race_result_ambient)
+	race_result_ambient.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	race_result_art = TextureRect.new()
+	race_result_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	race_result_art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	race_result_art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	race_result_backdrop.add_child(race_result_art)
+	race_result_art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	overlay = CenterContainer.new()
 	hud.add_child(overlay)
 	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1377,7 +1434,10 @@ func resize_hud() -> void:
 	pause_button.offset_top = 26
 	pause_button.offset_bottom = 130 if portrait else 80
 	pause_button.add_theme_font_size_override("font_size", 34 if portrait else 21)
-	result_panel.custom_minimum_size.x = 880 if portrait else 470
+	if is_instance_valid(race_standings):
+		resize_race_results(dimensions)
+	else:
+		result_panel.custom_minimum_size.x = 880 if portrait else 470
 
 
 func label(parent: Control, value: String, size: int, color := Color("#41364a")) -> Label:
@@ -1402,12 +1462,18 @@ func panel_style(color: Color, radius: int, padding: float) -> StyleBoxFlat:
 
 
 func show_panel(heading: String, detail: String) -> void:
+	race_standings = null
+	race_result_backdrop.hide()
+	race_result_art.texture = null
+	race_result_ambient.texture = null
+	overlay.offset_right = 0.0
+	var portrait := get_viewport().get_visible_rect().size.y > get_viewport().get_visible_rect().size.x
+	result_panel.custom_minimum_size.x = 880 if portrait else 470
 	result_panel.add_theme_stylebox_override("panel", panel_style(Color.TRANSPARENT if main_menu_open else Color("#f6eee5"), 16, 27))
 	overlay.offset_top = get_viewport().get_visible_rect().size.y * 0.52 if main_menu_open else 0.0
 	for child in choices.get_children():
 		choices.remove_child(child)
 		child.queue_free()
-	var portrait := get_viewport().get_visible_rect().size.y > get_viewport().get_visible_rect().size.x
 	if not heading.is_empty():
 		var heading_label := label(choices, heading, 52 if portrait else 31, course.accent.darkened(0.51))
 		if race_picker or game_paused:
