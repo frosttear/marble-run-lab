@@ -109,6 +109,7 @@ var snack_value: Label
 var snack_count := 0
 var stage_start_snacks := 0
 var progress: ProgressBar
+var branch_banner: Label
 var overlay: CenterContainer
 var choices: VBoxContainer
 
@@ -173,6 +174,7 @@ func load_stage() -> void:
 	paused_velocities.clear()
 	branch_entered = false
 	branch_cleared = false
+	branch_banner.hide()
 	wall_hit_cooldown = 0.0
 	for opponent in opponents:
 		remove_child(opponent)
@@ -442,11 +444,29 @@ func _process(delta: float) -> void:
 		race_label.text = "限时 %s" % time_text(ADVENTURE_LIMITS[stage])
 	race_label.visible = not race_label.text.is_empty()
 	progress.value = clampf(-ball.position.z / course.goal_distance, 0.0, 1.0)
+	progress.queue_redraw()
 	if lab_visible:
 		var backend := str(ProjectSettings.get_setting("physics/3d/physics_engine"))
 		lab.text = "物理引擎 %s  |  %d 赫兹  |  连续碰撞检测开启\n最高速度 %05.1f 米/秒  |  加速度 %05.1f 米/秒²\n位置 %s" % [
 			backend, Engine.physics_ticks_per_second, peak_speed, acceleration, str(ball.position.snapped(Vector3.ONE * 0.01)),
 		]
+
+
+func draw_progress_markers() -> void:
+	var radius := progress.size.y * 0.28
+	var inset := radius + 3.0
+	var bar_width := maxf(progress.size.x - inset * 2.0, 0.0)
+	var middle := progress.size.y * 0.5
+	for i in opponents.size():
+		var rival := opponents[i]
+		var fraction := 1.0 if rival.finish_order > 0 else clampf(-rival.position.z / course.goal_distance, 0.0, 1.0)
+		var lane := float(i % 3 - 1) * radius * 0.88
+		var marker := Vector2(inset + fraction * bar_width, middle + lane)
+		progress.draw_circle(marker, radius * 0.71, Color("#152a3c"), true, -1.0, true)
+		progress.draw_circle(marker, radius * 0.50, Color("#8de4ee"), true, -1.0, true)
+	var player := Vector2(inset + progress.value * bar_width, middle)
+	progress.draw_circle(player, radius + 2.0, Color("#152a3c"), true, -1.0, true)
+	progress.draw_circle(player, radius, Color("#ffde99"), true, -1.0, true)
 
 
 func update_camera(weight: float) -> void:
@@ -511,6 +531,7 @@ func update_branch(distance: float, airborne := false) -> void:
 		branch_entered = true
 	elif branch_entered and distance >= route.y:
 		branch_cleared = true
+		branch_banner.show()
 
 
 func update_bonus_label() -> void:
@@ -521,8 +542,8 @@ func update_bonus_label() -> void:
 				effects.append("%s %d 级" % [UPGRADES[index], upgrades[index]])
 	var route := course.bonus_route
 	var distance := -ball.position.z
-	if is_adventure() and active and route != Vector3.ZERO and distance > route.x - 24.0 and distance < route.y + 20.0:
-		effects.append("奖励路线已完成" if branch_cleared else "紫色支路 · 额外强化")
+	if is_adventure() and active and not branch_cleared and route != Vector3.ZERO and distance > route.x - 24.0 and distance < route.y + 20.0:
+		effects.append("紫色支路 · 额外强化")
 	bonus_label.text = "  /  ".join(effects)
 	bonus_label.visible = not effects.is_empty()
 
@@ -823,7 +844,7 @@ func open_race_picker() -> void:
 
 
 func open_race_difficulty(course_index: int) -> void:
-	show_panel(Course.TITLES[course_index], "和仔仔、枫叶及其他小动物同场竞速。")
+	show_panel(Course.TITLES[course_index], Course.HINTS[course_index])
 	add_choice("轻松", start_race.bind(course_index, 0))
 	add_choice("挑战", start_race.bind(course_index, 1))
 	add_choice("选择比赛  ·  C", open_race_picker)
@@ -958,7 +979,7 @@ func toggle_pause() -> void:
 			paused_velocities[racer] = [racer.linear_velocity, racer.angular_velocity]
 			racer.freeze = true
 	touch.prepare(false)
-	show_panel("已暂停", Course.HINTS[stage])
+	show_panel("已暂停 · " + Course.TITLES[stage], Course.HINTS[stage])
 	add_choice("继续  ·  Esc", toggle_pause)
 	quality_button = add_choice(quality_caption(), toggle_graphics_quality)
 	add_choice("主菜单", show_main_menu)
@@ -1063,13 +1084,18 @@ func create_hud() -> void:
 	snack_value = telemetry_value(telemetry, "零食", Color("#b8dfd0"), false)
 	race_label = hud_label(hud_top, "", Color("#d8e5ed"))
 	progress = ProgressBar.new()
-	progress.custom_minimum_size.y = 6
 	progress.max_value = 1.0
+	progress.step = 0.0
 	progress.show_percentage = false
 	progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	progress.add_theme_stylebox_override("background", panel_style(Color("#496070"), 3, 0))
-	progress.add_theme_stylebox_override("fill", panel_style(Color("#f5c87a"), 3, 0))
+	progress.add_theme_stylebox_override("background", panel_style(Color("#3b5367"), 10, 0))
+	progress.add_theme_stylebox_override("fill", panel_style(Color("#786644"), 10, 0))
+	progress.draw.connect(draw_progress_markers)
 	hud_top.add_child(progress)
+	branch_banner = hud_label(hud_top, "奖励路线已完成", Color("#31204b"))
+	branch_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	branch_banner.add_theme_stylebox_override("normal", panel_style(Color("#e3bbff"), 8, 4))
+	branch_banner.hide()
 	bonus_label = hud_label(hud_top, "", Color("#f0dafa"))
 	bonus_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	lab = hud_label(hud_top, "", Color("#a9edff"))
@@ -1171,6 +1197,8 @@ func resize_hud() -> void:
 	speed_value.add_theme_font_size_override("font_size", 66 if portrait else 38)
 	snack_value.add_theme_font_size_override("font_size", 33 if portrait else 21)
 	race_label.add_theme_font_size_override("font_size", 31 if portrait else 20)
+	progress.custom_minimum_size.y = 30 if portrait else 20
+	branch_banner.add_theme_font_size_override("font_size", 29 if portrait else 18)
 	bonus_label.add_theme_font_size_override("font_size", 27 if portrait else 17)
 	for text: Label in hud_top.find_children("*", "Label", true, false):
 		if text.has_meta("telemetry_caption"):

@@ -39,16 +39,16 @@ func check_features() -> void:
 	var end := route.y
 	game.ball.position.x = game.course.center_at(end) + route.z * 3.0
 	game.update_branch(end)
-	if game.branch_cleared:
-		fail("the exit cannot be collected without entering the branch")
+	if game.branch_cleared or game.branch_banner.visible:
+		fail("the exit and its banner require entering the branch")
 		return
 	for z in range(int(route.x), int(route.y) + 1):
 		var jumping: bool = z > route.x + 6 and z < route.y - 5
 		game.ball.position.x = game.course.center_at(z) + route.z * (1.3 if jumping else 3.0)
 		game.ball.position.y = 3.0 if jumping else 0.42
 		game.update_branch(z, jumping)
-	if not game.branch_cleared:
-		fail("completing the branch should qualify for a reward")
+	if not game.branch_cleared or not game.branch_banner.visible:
+		fail("completing the branch should qualify for a reward and show its banner")
 		return
 	game.active = false
 	game.stage_time = 96.0
@@ -63,7 +63,7 @@ func check_features() -> void:
 		return
 	game.pick_upgrade(2)
 	game.update_bonus_label()
-	if game.stage != 1 or game.upgrades != [1, 0, 1] or not game.bonus_label.text.contains("轻盈起跳 1 级"):
+	if game.stage != 1 or game.upgrades != [1, 0, 1] or not game.bonus_label.text.contains("轻盈起跳 1 级") or game.branch_banner.visible:
 		fail("chosen ranks must carry into the next stage and appear in the HUD")
 		return
 	game.start_trial(1)
