@@ -35,6 +35,17 @@ var race_picker := false
 var adventure_intro := false
 var adventure_failed := false
 var upgrade_pending := false
+var reward_remaining := 0
+var reward_strength := 1
+var branch_entered := false
+var branch_cleared := false
+var bonus_label: Label
+var pause_button: Button
+var menu_art: TextureRect
+var main_menu_open := false
+var game_paused := false
+var paused_velocities: Dictionary = {}
+var wall_hit_cooldown := 0.0
 var race_difficulty := 0
 var grid_time := 0.0
 var start_message_time := 0.0
@@ -135,6 +146,7 @@ func _ready() -> void:
 	if not seed_override:
 		read_adventure()
 	load_stage()
+	show_main_menu()
 
 
 func bind(action: StringName, keys: Array) -> void:
@@ -147,6 +159,13 @@ func bind(action: StringName, keys: Array) -> void:
 
 
 func load_stage() -> void:
+	main_menu_open = false
+	menu_art.hide()
+	game_paused = false
+	paused_velocities.clear()
+	branch_entered = false
+	branch_cleared = false
+	wall_hit_cooldown = 0.0
 	for opponent in opponents:
 		remove_child(opponent)
 		opponent.queue_free()
@@ -239,12 +258,15 @@ func make_ball() -> RigidBody3D:
 	cat.rotation = Vector3(-0.38, -0.22, 0)
 	cat.build(RADIUS * 1.05)
 	body.add_child(cat)
+	body.contact_monitor = true
+	body.max_contacts_reported = 6
+	body.body_entered.connect(on_player_contact)
 	cat_visual = cat
 	add_child(body)
 	return body
 
 func _physics_process(delta: float) -> void:
-	if not active:
+	if not active or game_paused:
 		return
 	if grid_time > 0.0:
 		grid_time = maxf(0.0, grid_time - delta)
@@ -257,6 +279,7 @@ func _physics_process(delta: float) -> void:
 			start_message_time = START_MESSAGE_TIME
 		return
 	start_message_time = maxf(0.0, start_message_time - delta)
+	wall_hit_cooldown = maxf(0.0, wall_hit_cooldown - delta)
 	course.advance(delta)
 	for opponent in opponents:
 		opponent.drive(course, delta, stage_time, race_difficulty, race_racers)
@@ -274,6 +297,7 @@ func _physics_process(delta: float) -> void:
 	clock_running = clock_running or not direction.is_zero_approx() or wants_hop
 	if clock_running:
 		stage_time += delta
+	update_branch(distance)
 	var lateral := absf(ball.position.x - course.center_at(distance))
 	var width := course.width_at(distance)
 	if ball.position.y < -7.0 or lateral > width + 1.25:
@@ -373,15 +397,18 @@ func _process(delta: float) -> void:
 	if not is_instance_valid(ball):
 		return
 	update_camera(1.0 - exp(-8.0 * delta))
-	var show_shortcuts := not touch.touch_device
+	var show_shortcuts := not touch.touch_device and not main_menu_open
 	if footer.visible != show_shortcuts:
 		footer.visible = show_shortcuts
 		for button: Button in choices.find_children("*", "Button", true, false):
 			var caption: String = button.get_meta("desktop_caption", button.text)
 			button.text = caption if show_shortcuts else caption.get_slice("  ·  ", 0)
 	update_render_budget()
-	quick_actions.visible = active and grid_time <= 0.0
-	start_prompt.visible = active and (grid_time > 0.0 or start_message_time > 0.0)
+	quick_actions.visible = active and not game_paused and grid_time <= 0.0
+	hud_top.visible = not main_menu_open
+	pause_button.text = "继续" if game_paused else ("暂停" if active else "主菜单")
+	update_bonus_label()
+	start_prompt.visible = active and not game_paused and (grid_time > 0.0 or start_message_time > 0.0)
 	if start_prompt.visible:
 		start_number.text = str(ceili(grid_time)) if grid_time > 0.0 else "开始！"
 		start_hint.text = "向前拖动摇杆加速" if touch.touch_device else "按方向键加速"
@@ -433,12 +460,12 @@ func update_camera(weight: float) -> void:
 
 
 func on_boost(body: Node3D) -> void:
-	if active and body == ball:
+	if active and not game_paused and body == ball:
 		apply_boost.call_deferred()
 
 
 func on_pickup(body: Node3D, pickup: Area3D) -> void:
-	if not active or body != ball or not is_instance_valid(pickup) or pickup.get_meta("collected", false):
+	if not active or game_paused or body != ball or not is_instance_valid(pickup) or pickup.get_meta("collected", false):
 		return
 	pickup.set_meta("collected", true)
 	snack_count = mini(snack_count + 1, 10)
@@ -451,14 +478,53 @@ func snack_acceleration() -> float:
 
 
 func apply_boost() -> void:
-	if active:
+	if active and not game_paused:
 		var forward := course.forward_at(-ball.position.z)
-		var needed := maxf(0.0, 16.5 - ball.linear_velocity.dot(forward))
+		var needed := maxf(3.0, 21.0 - ball.linear_velocity.dot(forward))
 		ball.apply_central_impulse(forward * needed)
 
 
+func on_player_contact(body: Node) -> void:
+	if active and not game_paused and wall_hit_cooldown <= 0.0 and body.is_in_group("course_wall"):
+		wall_hit_cooldown = 0.26
+		apply_wall_slowdown.call_deferred(ball)
+
+
+func apply_wall_slowdown(racer: RigidBody3D) -> void:
+	if is_instance_valid(racer) and racer == ball and active and not game_paused:
+		var velocity := racer.linear_velocity
+		racer.linear_velocity = Vector3(velocity.x * 0.46, velocity.y, velocity.z * 0.46)
+
+
+func update_branch(distance: float) -> void:
+	var route := course.bonus_route
+	if not is_adventure() or branch_cleared or route == Vector3.ZERO:
+		return
+	var in_lane := (ball.position.x - course.center_at(distance)) * route.z > 1.75
+	if not in_lane or distance < route.x - 1.0:
+		branch_entered = false
+	elif distance >= route.x and distance <= route.x + 5.0:
+		branch_entered = true
+	elif branch_entered and distance >= route.y:
+		branch_cleared = true
+
+
+func update_bonus_label() -> void:
+	bonus_label.visible = is_adventure() and not main_menu_open
+	if not bonus_label.visible:
+		return
+	var effects := PackedStringArray()
+	for index in upgrades.size():
+		if upgrades[index] > 0:
+			effects.append("%s %d 级" % [UPGRADES[index], upgrades[index]])
+	var route_status := ""
+	if active and course.bonus_route != Vector3.ZERO:
+		route_status = "\n奖励路线已完成" if branch_cleared else "\n沿紫色支路可获得额外强化"
+	bonus_label.text = ("增益：" + (" / ".join(effects) if not effects.is_empty() else "无")) + route_status
+
+
 func on_finish(body: Node3D) -> void:
-	if not active:
+	if not active or game_paused:
 		return
 	if body == ball:
 		if course.garden and sector_times.size() != Course.Garden.SPLITS.size():
@@ -503,12 +569,17 @@ func finish_stage() -> void:
 		show_homecoming()
 	else:
 		upgrade_pending = true
+		reward_remaining = 2 if branch_cleared else 1
+		reward_strength = 2 if branch_cleared else 1
 		save_adventure()
 		show_upgrade_picker()
 
 
 func show_upgrade_picker() -> void:
-	show_panel("本关用时  " + time_text(splits[-1]), "选一个强化，继续下一关。")
+	var detail := "选一个强化，继续下一关。"
+	if reward_strength > 1:
+		detail = "奖励路线完成！还可选 %d 次，每次升 %d 级。" % [reward_remaining, reward_strength]
+	show_panel("本关用时  " + time_text(splits[-1]), detail)
 	for index in UPGRADES.size():
 		add_choice("%s  /  %s  ·  %d" % [UPGRADES[index], PERKS[index], index + 1], pick_upgrade.bind(index))
 
@@ -528,11 +599,17 @@ func show_homecoming() -> void:
 
 
 func pick_upgrade(index: int) -> void:
-	if not is_adventure() or not upgrade_pending or race_picker or stage >= FINAL_STAGE:
+	if not is_adventure() or not upgrade_pending or race_picker or main_menu_open or stage >= FINAL_STAGE or index < 0 or index >= upgrades.size():
 		return
-	upgrades[index] += 1
+	upgrades[index] += reward_strength
+	reward_remaining -= 1
+	if reward_remaining > 0:
+		save_adventure()
+		show_upgrade_picker()
+		return
 	stage += 1
 	upgrade_pending = false
+	reward_strength = 1
 	save_adventure()
 	load_stage()
 
@@ -569,6 +646,8 @@ func begin_adventure_stage() -> void:
 		return
 	stage_start_snacks = snack_count
 	adventure_intro = false
+	main_menu_open = false
+	menu_art.hide()
 	active = true
 	overlay.hide()
 	begin_countdown()
@@ -595,6 +674,8 @@ func save_adventure() -> void:
 	save.set_value("adventure", "upgrades", upgrades)
 	save.set_value("adventure", "snacks", snack_count)
 	save.set_value("adventure", "pending", upgrade_pending)
+	save.set_value("adventure", "reward_remaining", reward_remaining)
+	save.set_value("adventure", "reward_strength", reward_strength)
 	if save.save(ADVENTURE_SAVE) != OK:
 		push_warning("Could not save adventure progress")
 
@@ -613,10 +694,10 @@ func read_adventure() -> void:
 		return
 	var perk_total := 0
 	for value in perks:
-		if not value is int or value < 0 or value > saved_stage:
+		if not value is int or value < 0 or value > (saved_stage + int(pending)) * 4:
 			return
 		perk_total += value
-	if perk_total != saved_stage:
+	if perk_total < saved_stage or perk_total > (saved_stage + int(pending)) * 4:
 		return
 	for value in times:
 		if not value is float or not is_finite(value) or value <= 0.0:
@@ -624,6 +705,8 @@ func read_adventure() -> void:
 	stage = saved_stage
 	run_seed = int(save.get_value("adventure", "seed", GARDEN_TRIAL_SEED))
 	upgrade_pending = pending
+	reward_strength = clampi(int(save.get_value("adventure", "reward_strength", 1)), 1, 2) if pending else 1
+	reward_remaining = clampi(int(save.get_value("adventure", "reward_remaining", 1)), 1, reward_strength) if pending else 0
 	splits.assign(times)
 	upgrades.assign(perks)
 	snack_count = clampi(int(save.get_value("adventure", "snacks", 0)), 0, 10)
@@ -713,6 +796,8 @@ func finish_race() -> void:
 
 
 func show_course_picker(mode: String, description: String, select_course: Callable) -> void:
+	main_menu_open = false
+	menu_art.hide()
 	race_picker = true
 	active = false
 	touch.prepare(false)
@@ -798,6 +883,8 @@ func reset_run() -> void:
 	upgrades = [0, 0, 0]
 	snack_count = 0
 	upgrade_pending = false
+	reward_strength = 1
+	reward_remaining = 0
 
 
 func completed_time() -> float:
@@ -822,15 +909,68 @@ func new_run(new_seed: bool) -> void:
 	load_stage()
 
 
+func show_main_menu() -> void:
+	main_menu_open = true
+	game_paused = false
+	paused_velocities.clear()
+	active = false
+	touch.prepare(false)
+	ball.freeze = true
+	for opponent in opponents:
+		opponent.freeze = true
+	show_panel("羊羊大闯关", "")
+	menu_art.show()
+	add_choice("继续探险  ·  回车", resume_adventure)
+	add_choice("新开探险  ·  N", new_run.bind(true))
+	add_choice("动物竞速  ·  C", open_race_picker)
+	add_choice("单图计时  ·  T", open_trial_picker)
+
+
+func toggle_pause() -> void:
+	if not active:
+		show_main_menu()
+		return
+	if game_paused:
+		game_paused = false
+		for racer: RigidBody3D in paused_velocities:
+			var velocities: Array = paused_velocities[racer]
+			racer.freeze = false
+			racer.linear_velocity = velocities[0]
+			racer.angular_velocity = velocities[1]
+		paused_velocities.clear()
+		touch.prepare(true)
+		overlay.hide()
+		return
+	game_paused = true
+	var bodies: Array[RigidBody3D] = [ball]
+	bodies.append_array(opponents)
+	for racer in bodies:
+		if not racer.freeze:
+			paused_velocities[racer] = [racer.linear_velocity, racer.angular_velocity]
+			racer.freeze = true
+	touch.prepare(false)
+	show_panel("已暂停", "")
+	add_choice("继续  ·  Esc", toggle_pause)
+	add_choice("主菜单", show_main_menu)
+
+
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo:
+		return
+	if event.physical_keycode == KEY_ESCAPE:
+		if not main_menu_open:
+			toggle_pause()
+		return
+	if game_paused:
 		return
 	match event.physical_keycode:
 		KEY_F1:
 			lab_visible = not lab_visible
 			lab.visible = lab_visible
 		KEY_ENTER, KEY_KP_ENTER:
-			if adventure_intro and not race_picker:
+			if main_menu_open:
+				resume_adventure()
+			elif adventure_intro and not race_picker:
 				begin_adventure_stage()
 		KEY_R:
 			if adventure_failed and not race_picker:
@@ -866,7 +1006,7 @@ func toggle_graphics_quality() -> void:
 
 func update_render_budget() -> void:
 	var economy := economy_enabled()
-	var frame_limit := (30 if economy else 60) if active else 15
+	var frame_limit := (30 if economy else 60) if active and not game_paused else 15
 	if Engine.max_fps != frame_limit:
 		Engine.max_fps = frame_limit
 	var viewport := get_viewport()
@@ -920,6 +1060,14 @@ func create_hud() -> void:
 	quality_button.add_theme_stylebox_override("normal", panel_style(Color("#263d56"), 12, 12))
 	quality_button.pressed.connect(toggle_graphics_quality)
 	telemetry.add_child(quality_button)
+	pause_button = Button.new()
+	pause_button.focus_mode = Control.FOCUS_NONE
+	pause_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	pause_button.add_theme_stylebox_override("normal", panel_style(Color("#263d56"), 12, 12))
+	pause_button.pressed.connect(toggle_pause)
+	telemetry.add_child(pause_button)
+	bonus_label = label(top, "", 17, Color("#322445"))
+	bonus_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	lab = label(top, "", 15, Color("#a9edff"))
 	lab.hide()
 	footer = label(hud, "方向键 / WASD 移动    Shift 刹车    空格 跳跃    T 单图计时    C 动物竞速    N 新开一局", 17)
@@ -961,6 +1109,16 @@ func create_hud() -> void:
 	start_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	start_hint.add_theme_constant_override("outline_size", 0)
 	start_prompt.hide()
+	menu_art = TextureRect.new()
+	hud.add_child(menu_art)
+	menu_art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	menu_art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	menu_art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	menu_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	menu_art.modulate = Color("#b7b2bc")
+	if ResourceLoader.exists("res://art/menu-cover.webp"):
+		menu_art.texture = load("res://art/menu-cover.webp")
+	menu_art.hide()
 	overlay = CenterContainer.new()
 	hud.add_child(overlay)
 	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -997,6 +1155,7 @@ func telemetry_card(parent: HBoxContainer, caption: String, background: Color, i
 func resize_hud() -> void:
 	var dimensions := get_viewport().get_visible_rect().size
 	var portrait := dimensions.y > dimensions.x
+	overlay.offset_top = dimensions.y * 0.26 if main_menu_open else 0.0
 	start_number.add_theme_font_size_override("font_size", 142 if portrait else 110)
 	start_hint.add_theme_font_size_override("font_size", 46 if portrait else 32)
 	wordmark.add_theme_font_size_override("font_size", 47 if portrait else 29)
@@ -1009,6 +1168,9 @@ func resize_hud() -> void:
 	snack_value.add_theme_font_size_override("font_size", 40 if portrait else 26)
 	quality_button.add_theme_font_size_override("font_size", 32 if portrait else 20)
 	quality_button.custom_minimum_size.y = 116 if portrait else 46
+	pause_button.custom_minimum_size.y = quality_button.custom_minimum_size.y
+	pause_button.add_theme_font_size_override("font_size", 36 if portrait else 24)
+	bonus_label.add_theme_font_size_override("font_size", 29 if portrait else 18)
 	sector_label.add_theme_font_size_override("font_size", 32 if portrait else 18)
 	race_label.add_theme_font_size_override("font_size", 39 if portrait else 25)
 	result_panel.custom_minimum_size.x = 880 if portrait else 470
@@ -1040,6 +1202,7 @@ func panel_style(color: Color, radius: int, padding: float) -> StyleBoxFlat:
 
 
 func show_panel(heading: String, detail: String) -> void:
+	overlay.offset_top = get_viewport().get_visible_rect().size.y * 0.26 if main_menu_open else 0.0
 	for child in choices.get_children():
 		choices.remove_child(child)
 		child.queue_free()

@@ -84,7 +84,7 @@ func step() -> void:
 				quit()
 				return
 			if game.stage == game.FINAL_STAGE:
-				if not garden_verified or not model_rolled or not braking_verified or game.peak_speed < 15.0 or game.upgrades[1] != game.FINAL_STAGE:
+				if not garden_verified or not model_rolled or not braking_verified or game.peak_speed < 15.0 or game.upgrades[1] < game.FINAL_STAGE:
 					printerr("FAIL: expected a rolling cat mesh, working brakes, a boost, and applied perks")
 					quit(1)
 					return

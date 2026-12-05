@@ -11,6 +11,7 @@ func check_controls() -> void:
 	root.size = Vector2i(390, 844)
 	game = load("res://main.tscn").instantiate()
 	root.add_child(game)
+	game.resume_adventure()
 	tap(0, Vector2(12, 12), true)
 	tap(0, Vector2(12, 12), false)
 	await wait_steps(2)

@@ -235,6 +235,7 @@ func build_road(start: float, end: float, deck: Material) -> void:
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var walls := StaticBody3D.new()
 	walls.name = "AirWalls"
+	walls.add_to_group("course_wall")
 	add_child(walls)
 	var shoulders := SurfaceTool.new()
 	shoulders.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -370,8 +371,8 @@ func build_pendulum(z: float) -> void:
 	for side: float in [-1.0, 1.0]:
 		put(block, base + Vector3(side * 4.75, 2.0, 0), Vector3(0.55, 4.15, 0.65), frame)
 	put(block, base + Vector3.UP * 4.0, Vector3(10.0, 0.46, 0.66), frame)
-	mechanism_box(pivot, Vector3.DOWN * 1.52, Vector3(0.26, 3.0, 0.30), Color("#c7a15d"))
-	mechanism_box(pivot, Vector3.DOWN * 3.08, Vector3(1.65, 1.28, 1.25), Color("#f37e62"))
+	mechanism_box(pivot, Vector3.DOWN * 1.62, Vector3(0.26, 3.24, 0.30), Color("#c7a15d"))
+	mechanism_box(pivot, Vector3.DOWN * 3.34, Vector3(1.65, 1.28, 1.25), Color("#f37e62"))
 	pendulums.append(pivot)
 
 

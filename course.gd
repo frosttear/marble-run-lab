@@ -48,6 +48,7 @@ var spring_pads: Array[Vector3] = []
 var bend_sections: Array[Vector3] = []
 var gusts: Array[Vector3] = []
 var bridge := false
+var bonus_route := Vector3.ZERO
 var market_obstacles: Array[Vector2] = []
 var movers: Array[AnimatableBody3D] = []
 var elapsed := 0.0
@@ -89,6 +90,7 @@ func build(stage: int, run_seed: int) -> void:
 			build_snow(phase, rng)
 		6:
 			build_lighthouse(phase, rng)
+	build_bonus_route(stage)
 	platform_lights(stage)
 	if stage != 0:
 		build_pickups(stage)
@@ -385,7 +387,7 @@ func build_ribbon(start: float, end: float, edge: Callable, material: Material, 
 		contact.friction = 0.06
 		contact.rough = true
 		floor_body.physics_material_override = contact
-	snow_mesh_collision(rails.commit())
+	snow_mesh_collision(rails.commit()).add_to_group("course_wall")
 
 
 func snow_quad(surface: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
@@ -440,8 +442,8 @@ func crossing_arm(z: float, y: float, x: float, rotating: bool, phase: float) ->
 			post.position = at + Vector3(side * 3.85, 1.9, 0)
 		var beam := toy_block(self, Vector3(8.0, 0.28, 0.58), Color("#767ba5"), false)
 		beam.position = at + Vector3.UP * 3.7
-		arm_piece(pivot, Vector3.DOWN * 1.45, Vector3(0.22, 2.8, 0.31), Color("#bec9e5"))
-		arm_piece(pivot, Vector3.DOWN * 2.9, Vector3(1.35, 1.12, 1.02), Color("#ea916f"))
+		arm_piece(pivot, Vector3.DOWN * 1.55, Vector3(0.22, 3.04, 0.31), Color("#bec9e5"))
+		arm_piece(pivot, Vector3.DOWN * 3.12, Vector3(1.35, 1.12, 1.02), Color("#ea916f"))
 		hammers.append(pivot)
 
 
@@ -569,6 +571,30 @@ func add_crossing_gate(z: float, floor_y: float, phase: float) -> void:
 func add_boost_pad(z: float, floor_y: float, x: float, width: float) -> void:
 	strip(z, floor_y + 0.015, width, 2.4, BOOST, x)
 	boosts.append(sensor(Vector3(x, floor_y + 0.65, -z), Vector3(width, 1.4, 2.4)))
+
+
+func build_bonus_route(stage: int) -> void:
+	# Start, end, and side. The garden uses its existing divided left lane.
+	var routes := [Vector3(458, 534, -1), Vector3(315, 342, 1), Vector3(365, 385, -1),
+		Vector3(406, 437, 1), Vector3(234, 258, -1), Vector3(607, 634, 1)]
+	if stage >= routes.size():
+		return
+	bonus_route = routes[stage]
+	for z in range(int(bonus_route.x), int(bonus_route.y), 3):
+		var y := 0.0
+		match stage:
+			0: y = Garden.height(z)
+			4: y = 3.8
+			5: y = snow_height(z)
+		var offset := bonus_route.z * (3.4 if stage == 0 else 2.55)
+		strip(z, y + 0.046, 1.4, 1.3, Color("#e5aaef"), center_at(z) + offset)
+		if stage != 0 and z >= bonus_route.x + 6.0 and z <= bonus_route.y - 4.0:
+			var divider := toy_block(self, Vector3(0.34, 0.43, 2.55), Color("#a56eb8"), false)
+			divider.position = Vector3(center_at(z) + bonus_route.z * 1.38, y + 0.21, -z)
+			var body := StaticBody3D.new()
+			body.position = divider.position
+			add_child(body)
+			add_box_collision(body, Vector3(0.34, 0.43, 2.55))
 
 
 func forward_at(z: float) -> Vector3:
@@ -707,6 +733,7 @@ func track(x: float, start: float, end: float, low: float, high: float, width: f
 		topper_positions.append(PackedVector3Array())
 	for side: float in [-1.0, 1.0]:
 		var edge := StaticBody3D.new()
+		edge.add_to_group("course_wall")
 		slab.add_child(edge)
 		edge.position = Vector3(side * (width / 2 + 0.14), 2.5, 0)
 		add_box_collision(edge, Vector3(0.76, 7.0, length + 0.40))

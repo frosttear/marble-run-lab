@@ -1,0 +1,93 @@
+extends SceneTree
+
+var game
+
+
+func _initialize() -> void:
+	call_deferred("check_features")
+
+
+func check_features() -> void:
+	game = load("res://main.tscn").instantiate()
+	root.add_child(game)
+	if not game.main_menu_open or not game.menu_art.visible or not game.menu_art.texture:
+		fail("the main menu needs its illustrated backdrop")
+		return
+	game.resume_adventure()
+	game.begin_adventure_stage()
+	while game.grid_time > 0.0:
+		await physics_frame
+	Input.action_press("forward")
+	for i in 24:
+		await physics_frame
+	Input.action_release("forward")
+	var before_pause: Vector3 = game.ball.position
+	var race_clock: float = game.stage_time
+	var mechanism_clock: float = game.course.elapsed
+	game.toggle_pause()
+	for i in 24:
+		await physics_frame
+	if not game.game_paused or game.ball.position.distance_to(before_pause) > 0.01 or game.stage_time != race_clock or game.course.elapsed != mechanism_clock:
+		fail("pause must hold the player, clock and mechanisms")
+		return
+	game.toggle_pause()
+	if game.game_paused or game.ball.freeze or game.ball.linear_velocity.length() < 0.5:
+		fail("resume did not restore the player velocity")
+		return
+
+	var route: Vector3 = game.course.bonus_route
+	var end := route.y
+	game.ball.position.x = game.course.center_at(end) + route.z * 3.0
+	game.update_branch(end)
+	if game.branch_cleared:
+		fail("the exit cannot be collected without entering the branch")
+		return
+	for z in range(int(route.x), int(route.y) + 1):
+		game.ball.position.x = game.course.center_at(z) + route.z * 3.0
+		game.update_branch(z)
+	if not game.branch_cleared:
+		fail("completing the branch should qualify for a reward")
+		return
+	game.active = false
+	game.stage_time = 96.0
+	game.finish_stage()
+	game.pick_upgrade(0)
+	if game.stage != 0 or game.reward_remaining != 1 or game.upgrades[0] != 2:
+		fail("the first reward must apply two levels and leave another pick")
+		return
+	game.resume_adventure()
+	if game.reward_remaining != 1 or game.reward_strength != 2 or game.upgrades[0] != 2:
+		fail("unfinished reward must survive saving and returning")
+		return
+	game.pick_upgrade(2)
+	game.update_bonus_label()
+	if game.stage != 1 or game.upgrades != [2, 0, 2] or not game.bonus_label.text.contains("轻盈起跳 2 级"):
+		fail("chosen ranks must carry into the next stage and appear in the HUD")
+		return
+	game.start_trial(1)
+	var racer: RigidBody3D = game.ball
+	racer.position = Vector3(2.98, game.RADIUS + 0.01, -5.0)
+	while game.grid_time > 0.0:
+		await physics_frame
+	racer.linear_velocity = Vector3(9.0, 0.0, -12.0)
+	for i in 36:
+		await physics_frame
+		if game.wall_hit_cooldown > 0.0:
+			await process_frame
+			break
+	if game.wall_hit_cooldown <= 0.0 or -racer.linear_velocity.z > 7.5:
+		fail("hitting an air wall should substantially cut forward velocity")
+		return
+	game.apply_boost()
+	await physics_frame
+	if -racer.linear_velocity.z < 19.8:
+		fail("boost pad should launch the ball at about 21 m/s")
+		return
+	print("PHYSICS PASS: air-wall slowdown and stronger forward boost")
+	print("MENU PASS: illustrated entry, pause/resume, route award, partial reward save, and HUD")
+	quit()
+
+
+func fail(message: String) -> void:
+	printerr("MENU FAIL: ", message)
+	quit(1)
