@@ -28,6 +28,7 @@ func setup() -> void:
 			map_index = int(arg.trim_prefix("--map="))
 	if head_to_head:
 		game.start_race(map_index, 0)
+		game.begin_lineup_race()
 	elif solo_trial:
 		game.start_trial(map_index)
 	else:

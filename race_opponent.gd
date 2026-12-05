@@ -17,11 +17,14 @@ var sphere: SphereMesh
 var preferred_side := -1.0
 var pace_offset := 0.0
 var racer_name := RACER_NAME
+var introduction := ""
+var marker_color := Color.WHITE
 
 
 func setup(at: Vector3, font: Font, animal := Animal.DOG,
 		display_name := RACER_NAME, coat_color := Color("#ce793e")) -> void:
 	racer_name = display_name
+	marker_color = coat_color
 	position = at
 	safe = at
 	distance = -at.z
@@ -46,7 +49,7 @@ func setup(at: Vector3, font: Font, animal := Animal.DOG,
 	number.text = racer_name
 	number.font_size = 42
 	number.outline_size = 10
-	number.modulate = Color("#fff7e0")
+	number.modulate = marker_color.lerp(Color.WHITE, 0.2)
 	number.outline_modulate = Color("#342e45")
 	number.pixel_size = 0.009
 	number.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -190,6 +193,18 @@ func build_animal(animal: Animal, coat_color: Color) -> void:
 	var coat := paint(coat_color.to_html(false))
 	var marks := paint("#fae2b6")
 	var ink := paint("#403338")
+	if animal == Animal.CAT:
+		var shading := Gradient.new()
+		shading.offsets = PackedFloat32Array([0.0, 0.34, 0.72, 1.0])
+		shading.colors = PackedColorArray([Color("#858f9f"), Color("#cbd1da"), Color("#f6f7fa"), Color("#fffdf9")])
+		var fur := GradientTexture2D.new()
+		fur.gradient = shading
+		fur.width = 4
+		fur.height = 64
+		fur.fill_to = Vector2(0.0, 1.0)
+		coat.albedo_color = Color.WHITE
+		coat.albedo_texture = fur
+		marks.albedo_color = Color("#f6f7fa")
 	piece(Vector3(0, -0.04, -0.12), Vector3(0.89, 0.86, 0.85), coat)
 	piece(Vector3(0, 0.13, 0.54), Vector3(0.60, 0.56, 0.51), coat)
 	piece(Vector3(0, -0.20, 0.81), Vector3(0.39, 0.29, 0.28), marks)
@@ -227,7 +242,7 @@ func build_animal(animal: Animal, coat_color: Color) -> void:
 		Animal.RABBIT, Animal.BEAR, Animal.PANDA: tail_size = Vector3(0.22, 0.22, 0.22)
 		Animal.CAT, Animal.MOUSE: tail_size = Vector3(0.10, 0.49, 0.12)
 		Animal.FOX: tail_size = Vector3(0.29, 0.55, 0.26)
-	var tail := piece(Vector3(0.65, -0.19, -0.48), tail_size, marks)
+	var tail := piece(Vector3(0.65, -0.19, -0.48), tail_size, coat if animal == Animal.CAT else marks)
 	tail.rotation.z = -0.76
 
 

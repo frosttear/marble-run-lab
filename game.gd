@@ -110,6 +110,7 @@ var snack_count := 0
 var stage_start_snacks := 0
 var progress: ProgressBar
 var branch_banner: Label
+var race_lineup_open := false
 var overlay: CenterContainer
 var choices: VBoxContainer
 
@@ -184,6 +185,7 @@ func load_stage() -> void:
 	race_finishers = 0
 	player_place = 0
 	race_picker = false
+	race_lineup_open = false
 	adventure_intro = false
 	adventure_failed = false
 	grid_time = 0.0
@@ -232,6 +234,8 @@ func load_stage() -> void:
 			show_upgrade_picker()
 		else:
 			show_adventure_intro()
+	elif racing:
+		show_race_lineup()
 	else:
 		begin_countdown()
 	update_render_budget()
@@ -463,7 +467,7 @@ func draw_progress_markers() -> void:
 		var lane := float(i % 3 - 1) * radius * 0.88
 		var marker := Vector2(inset + fraction * bar_width, middle + lane)
 		progress.draw_circle(marker, radius * 0.71, Color("#152a3c"), true, -1.0, true)
-		progress.draw_circle(marker, radius * 0.50, Color("#8de4ee"), true, -1.0, true)
+		progress.draw_circle(marker, radius * 0.50, rival.marker_color, true, -1.0, true)
 	var player := Vector2(inset + progress.value * bar_width, middle)
 	progress.draw_circle(player, radius + 2.0, Color("#152a3c"), true, -1.0, true)
 	progress.draw_circle(player, radius, Color("#ffde99"), true, -1.0, true)
@@ -752,15 +756,19 @@ func set_starting_grid() -> void:
 		return
 	var names := ["团子", "豆豆", "桃桃", "栗子", "米粒", "棉花", "铃铃", "奶糖", "果果", "糯米"]
 	names.shuffle()
-	var colors := [Color("#d08049"), Color("#886d9d"), Color("#8cb6aa"), Color("#d58996"),
-		Color("#7997c1"), Color("#d8b65e"), Color("#aab4c9")]
+	var colors := [Color("#ad8cf0"), Color("#69d0a1"), Color("#f488b5"), Color("#72b6fa"), Color("#6ad6de")]
 	colors.shuffle()
+	colors.push_front(Color("#edf1f7"))
+	colors.push_front(Color("#ef965e"))
+	var introductions := ["大姨家的狗狗", "菜菜家的银渐层猫", "喜欢蹦蹦跳的兔子", "过弯很稳的小熊",
+		"爱找近路的狐狸", "跑一路吃一路的熊猫", "最爱钻小缝的小鼠"]
 	var grid := [Vector2(-1.65, 0), Vector2(1.65, 0), Vector2(-2.6, 1.55),
 		Vector2(-1.3, 1.55), Vector2(0, 1.55), Vector2(1.3, 1.55), Vector2(2.6, 1.55)]
 	for i in grid.size():
 		var slot: Vector2 = grid[i]
 		var display_name: String = RaceOpponent.RACER_NAME if i == 0 else ("枫叶" if i == 1 else names[i - 2])
 		var rival := add_rival(Vector3(slot.x, RADIUS + 0.04, slot.y), i, display_name, colors[i])
+		rival.introduction = introductions[i]
 		rival.preferred_side = -1.0 if slot.x <= 0 else 1.0
 		rival.pace_offset = randf_range(-0.045, 0.045)
 
@@ -820,6 +828,7 @@ func finish_race() -> void:
 
 func show_course_picker(mode: String, description: String, select_course: Callable) -> void:
 	main_menu_open = false
+	race_lineup_open = false
 	menu_art.hide()
 	menu_title.hide()
 	race_picker = true
@@ -853,6 +862,55 @@ func open_race_difficulty(course_index: int) -> void:
 
 func open_trial_picker() -> void:
 	show_course_picker("单图计时", "", start_trial)
+
+
+func show_race_lineup() -> void:
+	race_lineup_open = true
+	active = false
+	touch.prepare(false)
+	show_panel(Course.TITLES[stage], "参赛选手")
+	var lineup := GridContainer.new()
+	lineup.columns = 2
+	lineup.add_theme_constant_override("h_separation", 24)
+	lineup.add_theme_constant_override("v_separation", 10)
+	choices.add_child(lineup)
+	add_lineup_entry(lineup, "羊羊", "我们家的小公主", Color("#ffde99"))
+	for opponent in opponents:
+		add_lineup_entry(lineup, opponent.racer_name, opponent.introduction, opponent.marker_color)
+	add_choice("出发  ·  回车", begin_lineup_race)
+	add_choice("返回选关", open_race_picker)
+
+
+func add_lineup_entry(lineup: GridContainer, racer_name: String, introduction: String, color: Color) -> void:
+	var dimensions := get_viewport().get_visible_rect().size
+	var portrait := dimensions.y > dimensions.x
+	var entry := VBoxContainer.new()
+	entry.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	entry.add_theme_constant_override("separation", 2)
+	lineup.add_child(entry)
+	var heading := HBoxContainer.new()
+	entry.add_child(heading)
+	var swatch := ColorRect.new()
+	swatch.color = color
+	swatch.custom_minimum_size = Vector2.ONE * (22 if portrait else 14)
+	swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	swatch.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var border := PanelContainer.new()
+	border.add_theme_stylebox_override("panel", panel_style(Color("#293a53"), 4, 2))
+	border.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	heading.add_child(border)
+	border.add_child(swatch)
+	label(heading, racer_name, 31 if portrait else 20)
+	label(entry, introduction, 26 if portrait else 16)
+
+
+func begin_lineup_race() -> void:
+	if not race_lineup_open:
+		return
+	race_lineup_open = false
+	active = true
+	overlay.hide()
+	begin_countdown()
 
 
 func start_race(course_index: int, difficulty: int) -> void:
@@ -934,6 +992,7 @@ func new_run(new_seed: bool) -> void:
 
 
 func show_main_menu() -> void:
+	race_lineup_open = false
 	main_menu_open = true
 	game_paused = false
 	paused_velocities.clear()
@@ -1001,6 +1060,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_ENTER, KEY_KP_ENTER:
 			if main_menu_open:
 				resume_adventure()
+			elif race_lineup_open:
+				begin_lineup_race()
 			elif adventure_intro and not race_picker:
 				begin_adventure_stage()
 		KEY_R:

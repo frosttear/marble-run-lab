@@ -22,14 +22,23 @@ func setup() -> void:
 	root.add_child(game)
 	game.start_race(map_index, difficulty)
 	var names: Array[String] = []
+	var colors: Array[Color] = []
 	for opponent in game.opponents:
 		if opponent.racer_name in names:
 			fail("duplicate racer name")
 			return
 		names.append(opponent.racer_name)
+		if opponent.marker_color in colors or opponent.introduction.is_empty():
+			fail("every opponent needs a distinct color and an introduction")
+			return
+		colors.append(opponent.marker_color)
 	if not "枫叶" in names or not "仔仔" in names:
 		fail("fixed racers missing")
 		return
+	if game.active or not game.race_lineup_open or not game.overlay.visible or game.grid_time != 0.0:
+		fail("the lineup must be visible before the countdown starts")
+		return
+	game.begin_lineup_race()
 	physics_frame.connect(step)
 
 
