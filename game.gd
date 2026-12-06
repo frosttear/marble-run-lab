@@ -807,21 +807,23 @@ func show_story_result(heading: String, detail: String, cleared := false) -> voi
 		var grade := adventure_grade_index(stage, stage_time, stage_actions.y)
 		var color: Color = ADVENTURE_GRADE_COLORS[grade]
 		var badge := PanelContainer.new()
-		badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		var trim := panel_style(color, 18, 4)
+		var trim := panel_style(color, 18, 0)
+		trim.content_margin_left = 12
+		trim.content_margin_right = 12
 		trim.set_border_width_all(2)
 		trim.border_color = color.lightened(0.6)
 		badge.add_theme_stylebox_override("panel", trim)
 		summary_row.add_child(badge)
-		var rating := VBoxContainer.new()
-		rating.add_theme_constant_override("separation", 0)
+		var rating := HBoxContainer.new()
+		rating.alignment = BoxContainer.ALIGNMENT_CENTER
+		rating.add_theme_constant_override("separation", 12)
 		badge.add_child(rating)
 		var caption := label(rating, "过关评价", 19, Color("#3c3352"))
 		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		var letter := label(rating, ADVENTURE_GRADES[grade], 65, Color("#20263e"))
 		letter.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		letter.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		letter.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	refresh_story_layout.call_deferred()
 
 
@@ -840,10 +842,10 @@ func resize_story_result(dimensions: Vector2) -> void:
 		metric.add_theme_font_size_override("font_size", 38 if portrait else 25)
 	if summary_row.get_child_count() > 1:
 		var badge: PanelContainer = summary_row.get_child(1)
-		badge.custom_minimum_size.x = 190 if portrait else 114
-		var rating: VBoxContainer = badge.get_child(0)
-		rating.get_child(0).add_theme_font_size_override("font_size", 29 if portrait else 17)
-		rating.get_child(1).add_theme_font_size_override("font_size", 116 if portrait else 72)
+		badge.custom_minimum_size.x = 238 if portrait else 147
+		var rating: HBoxContainer = badge.get_child(0)
+		rating.get_child(0).add_theme_font_size_override("font_size", 30 if portrait else 18)
+		rating.get_child(1).add_theme_font_size_override("font_size", 72 if portrait else 46)
 	result_panel.custom_minimum_size.x = dimensions.x * (0.90 if portrait else 0.53)
 	var panel_height := result_panel.get_combined_minimum_size().y
 	var art_height := minf(dimensions.x * 0.72, maxf(0.0, dimensions.y - panel_height - 26.0)) if portrait else 0.0
