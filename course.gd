@@ -91,6 +91,8 @@ func build(stage: int, run_seed: int, race_pickups := false) -> void:
 			garden = Garden.new()
 			add_child(garden)
 			garden.build(deck_material, run_seed)
+			for hanger in garden.shortcut_hangers:
+				add_balloon_hanger(hanger, 0.19, 0)
 			boosts.append_array(garden.boosts)
 			for opening: Vector2 in Garden.CHICANES:
 				snack_guides.append(Vector2(opening.x - 3.0, opening.y * 3.12))

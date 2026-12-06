@@ -1,6 +1,7 @@
 extends Node3D
 
 const Course := preload("res://course.gd")
+const Achievements := preload("res://achievements.gd")
 const TouchControls := preload("res://touch_controls.gd")
 const RaceOpponent := preload("res://race_opponent.gd")
 const RaceMinimap := preload("res://race_minimap.gd")
@@ -68,6 +69,9 @@ var upgrade_pending := false
 var reward_remaining := 0
 var reward_strength := 1
 var last_upgrade := -1
+var achievements := Achievements.new()
+var adventure_s_mask := 0
+var achievement_notices := PackedStringArray()
 var stage_actions := Vector3i.ZERO
 var brake_held := false
 var story_result_open := false
@@ -159,6 +163,7 @@ var choices: VBoxContainer
 
 
 func _ready() -> void:
+	achievements.load_progress()
 	music_player.stream = RACE_MUSIC
 	music_player.volume_db = -23.0
 	add_child(music_player)
@@ -727,6 +732,7 @@ func finish_stage() -> void:
 	splits.append(stage_time)
 	if is_adventure():
 		play_sound(&"victory")
+		record_adventure_achievements()
 	print("GLASSLINE clear stage=%d seed=%d time=%.2f total=%.2f" % [stage + 1, run_seed, stage_time, completed_time()])
 	if racing:
 		finish_race()
@@ -758,6 +764,7 @@ func show_upgrade_picker() -> void:
 		for index in UPGRADES.size():
 			var button := add_choice("%s\n%s" % [UPGRADES[index], PERKS[index]], pick_upgrade.bind(index), options)
 			button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	show_achievement_notice()
 	add_choice("进入下一关 · " + Course.TITLES[stage + 1], advance_adventure).disabled = reward_remaining > 0
 	add_choice("主菜单", show_main_menu)
 
@@ -873,6 +880,7 @@ func show_homecoming() -> void:
 		split_labels.append(time_text(split))
 	for offset in range(0, split_labels.size(), 4):
 		label(choices, "分段用时  " + " / ".join(split_labels.slice(offset, offset + 4)), detail_size, Color("#e3effa"))
+	show_achievement_notice()
 	add_choice("新开一局  ·  N", new_run.bind(true))
 	add_choice("再跑一次  ·  R", new_run.bind(false))
 
@@ -960,6 +968,7 @@ func save_adventure() -> void:
 	save.set_value("adventure", "reward_strength", reward_strength)
 	save.set_value("adventure", "stage_actions", stage_actions)
 	save.set_value("adventure", "last_upgrade", last_upgrade)
+	save.set_value("adventure", "s_mask", adventure_s_mask)
 	if save.save(ADVENTURE_SAVE) != OK:
 		push_warning("Could not save adventure progress")
 
@@ -997,6 +1006,11 @@ func read_adventure() -> void:
 	splits.assign(times)
 	upgrades.assign(perks)
 	snack_count = clampi(int(save.get_value("adventure", "snacks", 0)), 0, 10)
+	adventure_s_mask = int(save.get_value("adventure", "s_mask", 0)) & ((1 << times.size()) - 1)
+	var observed: Array[String] = []
+	for index in times.size():
+		observed.append(Achievements.STAGE_IDS[index])
+	achievements.earn(observed)
 
 
 func resume_adventure() -> void:
@@ -1055,6 +1069,14 @@ func race_place() -> int:
 
 
 func finish_race() -> void:
+	var medals: Array[String] = []
+	if player_place >= 1 and player_place <= 3:
+		medals.append("podium")
+	if player_place == 1:
+		medals.append("gold")
+	elif player_place == 2:
+		medals.append("silver")
+	achievement_notices.append_array(achievements.earn(medals))
 	var projected: Dictionary[RaceOpponent, float] = {}
 	for opponent in opponents:
 		if opponent.finish_order == 0:
@@ -1089,6 +1111,7 @@ func finish_race() -> void:
 		var result_time := stage_time if is_player else projected.get(opponent, opponent.finish_time) as float
 		var racer_color := player_marker_color if is_player else opponent.marker_color
 		add_finish_entry(i + 1, racer_name, time_text(result_time), simulated, racer_color, is_player)
+	show_achievement_notice()
 	var actions := HBoxContainer.new()
 	actions.add_theme_constant_override("separation", 10)
 	choices.add_child(actions)
@@ -1300,6 +1323,7 @@ func begin_lineup_race() -> void:
 	if not race_lineup_open:
 		return
 	if selected_race_slot >= 0:
+		achievement_notices = achievements.earn(["swap"])
 		var replacement := opponents[selected_race_slot]
 		player_racer_name = replacement.racer_name
 		player_marker_color = replacement.marker_color
@@ -1362,6 +1386,8 @@ func start_trial(course_index := 0) -> void:
 
 
 func reset_run() -> void:
+	adventure_s_mask = 0
+	achievement_notices.clear()
 	stage = 0
 	recoveries = 0
 	splits.clear()
@@ -1418,6 +1444,82 @@ func show_main_menu() -> void:
 	add_choice("动物竞速  ·  C", open_race_picker, actions)
 	add_choice("单图计时  ·  T", open_trial_picker, actions)
 	add_choice("设置", show_audio_settings.bind(false), actions).add_theme_font_override("font", INTERFACE_FONT)
+	add_choice("成就与图鉴", show_collection.bind(false), actions).add_theme_font_override("font", INTERFACE_FONT)
+
+
+func record_adventure_achievements() -> void:
+	var earned: Array[String] = [Achievements.STAGE_IDS[stage]]
+	if adventure_grade_index(stage, stage_time, stage_actions.y) == 0:
+		adventure_s_mask |= 1 << stage
+		earned.append("first_s")
+	if stage == FINAL_STAGE:
+		earned.append("adventure")
+		if adventure_s_mask == (1 << (FINAL_STAGE + 1)) - 1:
+			earned.append("all_s")
+	achievement_notices = achievements.earn(earned)
+
+
+func show_achievement_notice() -> void:
+	if achievement_notices.is_empty():
+		return
+	var portrait := get_viewport().get_visible_rect().size.y > get_viewport().get_visible_rect().size.x
+	var notice := label(choices, "成就解锁 · " + "、".join(achievement_notices), 28 if portrait else 18, Color("#ffe19a"))
+	notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+
+func show_collection(gallery: bool) -> void:
+	main_menu_open = false
+	menu_art.hide()
+	menu_title.hide()
+	show_panel("图鉴" if gallery else "成就", "")
+	var portrait := get_viewport().get_visible_rect().size.y > get_viewport().get_visible_rect().size.x
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(850 if portrait else 520, 940 if portrait else 360)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	choices.add_child(scroll)
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 10)
+	scroll.add_child(list)
+	if gallery:
+		for entry in Achievements.GALLERY:
+			var title: String = entry[0]
+			var id: String = entry[1]
+			var button := add_choice(title if id.is_empty() or achievements.has(id) else "未解锁 · " + title,
+				show_gallery_photo.bind(title, entry[2]), list)
+			button.disabled = id.is_empty() or not achievements.has(id)
+			if not button.disabled:
+				button.icon = load(entry[2]) as Texture2D
+				button.expand_icon = true
+				button.add_theme_constant_override("icon_max_width", 96 if portrait else 57)
+			if not id.is_empty() and not achievements.has(id):
+				label(list, "解锁条件 · " + Achievements.ENTRIES[id][0], 27 if portrait else 17)
+	else:
+		for id in Achievements.ENTRIES:
+			var entry: Array = Achievements.ENTRIES[id]
+			var row := PanelContainer.new()
+			row.add_theme_stylebox_override("panel", panel_style(Color("#e9dfd4"), 9, 8))
+			list.add_child(row)
+			var copy := VBoxContainer.new()
+			row.add_child(copy)
+			label(copy, entry[0] + (" · 已解锁" if achievements.has(id) else ""), 34 if portrait else 21)
+			label(copy, entry[1], 27 if portrait else 17, Color("#655974"))
+	var tabs := HBoxContainer.new()
+	choices.add_child(tabs)
+	add_choice("成就" if gallery else "图鉴", show_collection.bind(not gallery), tabs).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	add_choice("主菜单", show_main_menu, tabs).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+
+func show_gallery_photo(photo_name: String, path: String) -> void:
+	show_panel(photo_name, "")
+	var portrait := get_viewport().get_visible_rect().size.y > get_viewport().get_visible_rect().size.x
+	var photo := TextureRect.new()
+	photo.texture = load(path) as Texture2D
+	photo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	photo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	photo.custom_minimum_size = Vector2(720 if portrait else 450, 950 if portrait else 470)
+	choices.add_child(photo)
+	add_choice("返回图鉴", show_collection.bind(true))
 
 
 func version_caption() -> String:

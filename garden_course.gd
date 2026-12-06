@@ -49,6 +49,7 @@ var foliage := SphereMesh.new()
 var planter := CylinderMesh.new()
 var batches: Dictionary = {}
 var palette: Dictionary = {}
+var shortcut_hangers: Array[Node3D] = []
 var obstacle_palette: Dictionary[Color, ShaderMaterial] = {}
 var gates: Array[AnimatableBody3D] = []
 var pendulums: Array[AnimatableBody3D] = []
@@ -146,6 +147,10 @@ func build_shortcut_signs() -> void:
 	for z in [446.0, 470.0, 525.0, 548.0]:
 		var p := Vector3(lane(z, -1.0), height(z) + 2.2, -z)
 		put(block, p, Vector3(1.35, 0.38, 0.18), Color("#7bd9aa"))
+		var hanger := Node3D.new()
+		hanger.position = p
+		add_child(hanger)
+		shortcut_hangers.append(hanger)
 		for arrow in range(3):
 			put(marker, p + Vector3(0, 0, -0.12 - arrow * 0.18), Vector3(0.24, 0.08, 0.12), Color("#fff2ad"))
 
