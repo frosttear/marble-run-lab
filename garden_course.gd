@@ -1,5 +1,7 @@
 extends Node3D
 
+const OBSTACLE_SURFACE := preload("res://art/obstacle_surface.gdshader")
+
 const LENGTH := 914.0
 const SPLITS := [213.0, 434.0, 700.0]
 const FORK_START := 453.0
@@ -47,6 +49,7 @@ var foliage := SphereMesh.new()
 var planter := CylinderMesh.new()
 var batches: Dictionary = {}
 var palette: Dictionary = {}
+var obstacle_palette: Dictionary[Color, ShaderMaterial] = {}
 var gates: Array[AnimatableBody3D] = []
 var pendulums: Array[AnimatableBody3D] = []
 var turntables: Array[AnimatableBody3D] = []
@@ -350,7 +353,7 @@ func mechanism_box(body: AnimatableBody3D, at: Vector3, size: Vector3, tint: Col
 	visual.mesh = block
 	visual.position = at
 	visual.scale = size
-	visual.material_override = material(tint)
+	visual.material_override = obstacle_material(tint)
 	body.add_child(visual)
 	var hit := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
@@ -407,7 +410,7 @@ func build_late_obstacles() -> void:
 		body.add_child(hit)
 		add_child(body)
 		var tint: Color = OBSTACLE_COLORS[i % OBSTACLE_COLORS.size()]
-		put(mesh, at, size, tint, yaw)
+		put(mesh, at, size, tint, yaw, true)
 		put(mesh, at + Vector3.UP * (size.y * 0.5 + 0.02),
 			Vector3(size.x * 0.67, 0.08, size.z * 0.67), tint.lightened(0.42), yaw)
 
@@ -424,8 +427,19 @@ func build_gate(distance: float, index: int) -> void:
 	var face := MeshInstance3D.new()
 	face.mesh = block
 	face.scale = size
-	face.material_override = material(Color("#e18f79") if index % 2 == 0 else Color("#b48bc5"))
+	face.material_override = obstacle_material(Color("#e18f79") if index % 2 == 0 else Color("#b48bc5"))
 	gate.add_child(face)
+	var stud := CylinderMesh.new()
+	stud.height = 0.12
+	stud.top_radius = 0.19
+	stud.bottom_radius = 0.19
+	stud.radial_segments = 12
+	for x: float in [-0.78, 0.0, 0.78]:
+		var knob := MeshInstance3D.new()
+		knob.mesh = stud
+		knob.position = Vector3(x, size.y * 0.5 + 0.03, 0)
+		knob.material_override = material(Color("#f3d2ae"))
+		gate.add_child(knob)
 	add_child(gate)
 	gates.append(gate)
 	var y := height(distance)
@@ -470,7 +484,7 @@ func chicane(z: float, open_side: float) -> void:
 	body.position = at
 	body.add_child(collider)
 	add_child(body)
-	put(block, at, size, tint)
+	put(block, at, size, tint, 0.0, true)
 	for i in range(5):
 		put(marker, at + Vector3(-2.4 + 1.2 * i, 0, 0.555), Vector3(0.23, 0.27, 0.01), Color("#fff0de"))
 	for i in range(5):
@@ -487,10 +501,10 @@ func put_gate(z: float, tint: Color) -> void:
 	put(marker, Vector3(center(z), height(z) + 0.025, -z), Vector3(half_width(z) * 2, 0.022, 0.65), tint)
 
 
-func put(mesh: Mesh, at: Vector3, size: Vector3, tint: Color, yaw := 0.0) -> void:
-	var key := [mesh.get_instance_id(), tint]
+func put(mesh: Mesh, at: Vector3, size: Vector3, tint: Color, yaw := 0.0, obstacle := false) -> void:
+	var key := [mesh.get_instance_id(), tint, obstacle]
 	if not batches.has(key):
-		batches[key] = {"mesh": mesh, "tint": tint, "transforms": []}
+		batches[key] = {"mesh": mesh, "tint": tint, "obstacle": obstacle, "transforms": []}
 	var basis := Basis(Vector3.UP, yaw).scaled_local(size)
 	batches[key]["transforms"].append(Transform3D(basis, at))
 
@@ -505,7 +519,7 @@ func flush_props() -> void:
 			instances.set_instance_transform(i, batch.transforms[i])
 		var visual := MultiMeshInstance3D.new()
 		visual.multimesh = instances
-		visual.material_override = material(batch.tint)
+		visual.material_override = obstacle_material(batch.tint) if batch.obstacle else material(batch.tint)
 		visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(visual)
 	batches.clear()
@@ -518,3 +532,12 @@ func material(tint: Color) -> StandardMaterial3D:
 		result.roughness = 0.73
 		palette[tint] = result
 	return palette[tint]
+
+
+func obstacle_material(tint: Color) -> ShaderMaterial:
+	if not obstacle_palette.has(tint):
+		var surface := ShaderMaterial.new()
+		surface.shader = OBSTACLE_SURFACE
+		surface.set_shader_parameter("base_color", tint)
+		obstacle_palette[tint] = surface
+	return obstacle_palette[tint]

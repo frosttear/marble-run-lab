@@ -7,6 +7,7 @@ const DECK_COLORS = [Color("#c6b197"), Color("#dfebe7"), Color("#eee3ec"), Color
 const DECK_SHADER := preload("res://art/deck.gdshader")
 const SKY_TOP = [Color("#96becd"), Color("#98c8ce"), Color("#acb6d5"), Color("#72abb5"), Color("#9e8abd"), Color("#7195bc"), Color("#23345d")]
 const SKY_SHADER := preload("res://art/course_sky.gdshader")
+const OBSTACLE_SURFACE := preload("res://art/obstacle_surface.gdshader")
 const HORIZON = [Color("#f5ece2"), Color("#e7f1e9"), Color("#f2e7ee"), Color("#d9ead5"), Color("#f5d8bf"), Color("#e9f3ff"), Color("#e7a58e")]
 const KEY_COLORS = [Color("#ffdbc2"), Color("#e1fbef"), Color("#ffc8dc"), Color("#fff0bd"), Color("#ffcc91"), Color("#d9eeff"), Color("#ffcf9b")]
 const TITLES = ["积木花园", "弹弹工坊", "彩虹坡道", "溪谷木桥", "屋顶集市", "雪坡驿站", "潮汐灯塔"]
@@ -63,6 +64,9 @@ var hanger_colors: Array[StandardMaterial3D] = []
 var elapsed := 0.0
 var deck_material: ShaderMaterial
 var toy_meshes: Dictionary = {}
+var obstacle_surfaces: Dictionary[Color, ShaderMaterial] = {}
+var log_mesh: CylinderMesh
+var course_theme := 0
 var road_sections: Array[Vector4] = []
 var snack_guides: Array[Vector2] = []
 var snack_gate_distances: Array[float] = []
@@ -73,6 +77,7 @@ var collectible_visuals: Array[Node3D] = []
 func build(stage: int, run_seed: int, race_pickups := false) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([run_seed, stage])
+	course_theme = stage
 	coastal = stage == 6
 	accent = Color("#6cafc1") if coastal else PALETTES[posmod(run_seed + stage, PALETTES.size())]
 	deck_material = ShaderMaterial.new()
@@ -267,8 +272,8 @@ func market_stalls(distances: Array[float], first_side: float, floor_y: float) -
 		var body := StaticBody3D.new()
 		body.position = Vector3(side * 1.98, floor_y + 0.53, -z)
 		add_child(body)
-		toy_block(body, Vector3(4.08, 1.06, 1.55), Color("#ae6d59"), true)
-		var awning := toy_block(body, Vector3(4.12, 0.14, 1.65), Color("#f3aa77"), false)
+		obstacle_shell(body, Vector3(4.08, 1.06, 1.55), Color("#ae6d59"), true)
+		var awning := obstacle_shell(body, Vector3(4.12, 0.14, 1.65), Color("#f3aa77"), false)
 		awning.position.y = 0.56
 		for offset: float in [-1.55, -0.78, 0.0, 0.78, 1.55]:
 			var stripe := box(body, Vector3(0.28, 0.035, 1.48), Color("#ffedd2"), false)
@@ -439,7 +444,8 @@ func snow_block(z: float, offset: float, size: Vector3, tint: Color) -> void:
 	var body := StaticBody3D.new()
 	body.position = Vector3(snow_center(z) + offset, snow_height(z) + size.y * 0.5, -z)
 	add_child(body)
-	toy_block(body, size, tint, true)
+	obstacle_shell(body, size, tint, true)
+	add_obstacle_trim(body, size)
 
 
 func snow_hurdle(z: float) -> void:
@@ -471,7 +477,7 @@ func crossing_arm(z: float, y: float, x: float, rotating: bool, phase: float) ->
 
 
 func arm_piece(pivot: AnimatableBody3D, position: Vector3, size: Vector3, tint: Color) -> void:
-	var visual := toy_block(pivot, size, tint, false)
+	var visual := obstacle_shell(pivot, size, tint, false)
 	visual.position = position
 	var hit := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
@@ -617,7 +623,7 @@ func lane_hurdle(x: float, z: float, y: float, width: float) -> void:
 	var base := StaticBody3D.new()
 	base.position = Vector3(x, y + 0.33, -z)
 	add_child(base)
-	toy_block(base, Vector3(width, 0.66, 0.85), Color("#df9864"), true)
+	obstacle_shell(base, Vector3(width, 0.66, 0.85), Color("#df9864"), true)
 	if bridge:
 		var open_side := -signf(x)
 		snack_guides.append(Vector2(z - 4.0, open_side * 1.8))
@@ -696,7 +702,7 @@ func add_rainbow_gate(z: float, floor_y: float) -> void:
 
 func rainbow_gate_impulse(offset: float) -> float:
 	var alignment := 1.0 - clampf(absf(offset) / RAINBOW_GATE_HALF_WIDTH, 0.0, 1.0)
-	return lerpf(2.3, 9.2, alignment * alignment)
+	return lerpf(5.2, 11.4, alignment)
 
 
 func build_pistons(stage: int, phase: float) -> void:
@@ -742,7 +748,7 @@ func build_air_balloons(stage: int) -> void:
 	mesh.rings = 8
 	var collider := SphereShape3D.new()
 	collider.radius = mesh.radius
-	var payload := make_material(Color("#526180"), false)
+	var payload := obstacle_material(Color("#526180"))
 	for i in placements[stage].size():
 		var spot: Vector2 = placements[stage][i]
 		var floor_y := Garden.height(spot.x) if stage == 0 else (snow_height(spot.x) if snowy else spot.y)
@@ -1037,8 +1043,8 @@ func barrier(x: float, distance: float, floor_y: float, size: Vector3) -> void:
 	var body := StaticBody3D.new()
 	body.position = Vector3(x, floor_y + size.y / 2, -distance)
 	add_child(body)
-	toy_block(body, size, DANGER, true)
-	stripe_hazard(body, size)
+	obstacle_shell(body, size, DANGER, true)
+	add_obstacle_trim(body, size)
 
 
 func sweeper(distance: float, phase: float, frequency: float) -> void:
@@ -1051,9 +1057,9 @@ func moving_box(at: Vector3, size: Vector3, color: Color) -> AnimatableBody3D:
 	var body := AnimatableBody3D.new()
 	body.position = at
 	add_child(body)
-	toy_block(body, size, Color("#b96e4c") if coastal and color == DANGER else color, true)
+	obstacle_shell(body, size, color, true)
 	if color == DANGER:
-		stripe_hazard(body, size)
+		add_obstacle_trim(body, size)
 	else:
 		var deck := box(body, Vector3(size.x - 0.28, 0.018, size.z - 0.28), Color("#557872"), false)
 		deck.position.y = size.y / 2
@@ -1140,6 +1146,14 @@ func peg_rows(distance: float, rows: int, y: float, rng: RandomNumberGenerator) 
 	geometry.height = 1.05
 	geometry.radial_segments = 14
 	geometry.rings = 6
+	var shell: Mesh = geometry
+	if course_theme in [1, 3, 4, 5, 6]:
+		var post := CylinderMesh.new()
+		post.height = 0.98
+		post.bottom_radius = 0.25
+		post.top_radius = [0.25, 0.21, 0.25, 0.23, 0.19, 0.08, 0.23][course_theme]
+		post.radial_segments = 6 if course_theme == 5 else (8 if course_theme in [1, 4] else 14)
+		shell = post
 	for row in range(rows):
 		var row_offset := rng.randf_range(-0.16, 0.16)
 		for lane: float in [-3.0, -1.55, 1.55, 3.0]:
@@ -1147,11 +1161,11 @@ func peg_rows(distance: float, rows: int, y: float, rng: RandomNumberGenerator) 
 			body.position = Vector3(lane + row_offset, y + 0.525, -distance - row * 1.55)
 			add_child(body)
 			var part := MeshInstance3D.new()
-			part.mesh = geometry
+			part.mesh = shell
 			var finish_color: Color = BUMPERS[rng.randi_range(0, BUMPERS.size() - 1)]
 			if coastal:
 				finish_color = Color("#bc9258") if lane < 0 else Color("#637e8d")
-			part.material_override = make_material(finish_color, false)
+			part.material_override = obstacle_material(finish_color)
 			body.add_child(part)
 			var hit := CollisionShape3D.new()
 			var collider := CapsuleShape3D.new()
@@ -1232,8 +1246,50 @@ func make_sky(stage: int) -> Sky:
 	return sky
 
 
-func stripe_hazard(body: Node3D, size: Vector3) -> void:
-	for i in range(4):
-		var slash := box(body, Vector3(0.11, size.y * 0.68, 0.018), Color("#502d47"), false)
-		slash.position = Vector3((i - 1.5) * size.x / 5, 0, size.z / 2)
-		slash.rotation.z = -0.42
+func obstacle_material(tint: Color) -> ShaderMaterial:
+	var palette := [Color("#ffffff"), Color("#d39568"), Color("#dab4f5"), Color("#a67b53"),
+		Color("#d58d69"), Color("#a0daf3"), Color("#547085")]
+	var shade := tint.lerp(palette[course_theme], 0.64 if course_theme in [3, 5, 6] else 0.32)
+	if not obstacle_surfaces.has(shade):
+		var material := ShaderMaterial.new()
+		material.shader = OBSTACLE_SURFACE
+		material.set_shader_parameter("course_theme", course_theme)
+		material.set_shader_parameter("base_color", shade)
+		obstacle_surfaces[shade] = material
+	return obstacle_surfaces[shade]
+
+
+func obstacle_shell(parent: Node3D, size: Vector3, tint: Color, solid: bool) -> MeshInstance3D:
+	var shell: MeshInstance3D
+	if bridge and size.x >= 0.8 and size.y >= 0.55:
+		if not log_mesh:
+			log_mesh = CylinderMesh.new()
+			log_mesh.top_radius = 0.5
+			log_mesh.bottom_radius = 0.5
+			log_mesh.height = 1.0
+			log_mesh.radial_segments = 16
+		shell = MeshInstance3D.new()
+		shell.mesh = log_mesh
+		shell.rotation.z = PI * 0.5
+		shell.scale = Vector3(size.y, size.x, size.z)
+		parent.add_child(shell)
+		if solid:
+			add_box_collision(parent, size)
+	else:
+		shell = toy_block(parent, size, tint, solid)
+	shell.material_override = obstacle_material(tint)
+	return shell
+
+
+func add_obstacle_trim(body: Node3D, size: Vector3) -> void:
+	var trim_colors := [Color("#fff0b5"), Color("#546477"), Color("#f5eefb"), Color("#604638"),
+		Color("#ffd2a4"), Color("#d6f6ff"), Color("#f5c57a")]
+	var color: Color = trim_colors[course_theme]
+	if course_theme in [2, 4, 5]:
+		# Glazed bands, canvas hems and frosted caps change the readable silhouette.
+		var trim := toy_block(body, Vector3(size.x * 0.93, size.y * 0.22, size.z * 1.03), color, false)
+		trim.position.y = size.y * 0.37
+	else:
+		for side: float in [-1.0, 1.0]:
+			var casing := toy_block(body, Vector3(size.x * 0.13, size.y * 1.02, size.z * 1.03), color, false)
+			casing.position.x = side * size.x * 0.39

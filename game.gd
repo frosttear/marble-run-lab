@@ -3,6 +3,7 @@ extends Node3D
 const Course := preload("res://course.gd")
 const TouchControls := preload("res://touch_controls.gd")
 const RaceOpponent := preload("res://race_opponent.gd")
+const RaceMinimap := preload("res://race_minimap.gd")
 const CatModel := preload("res://cat_model.gd")
 const UI_FONT := preload("res://art/PlaygroundSansSC.otf")
 const INTERFACE_FONT := preload("res://art/PlaygroundSansSC-Regular.otf")
@@ -145,6 +146,7 @@ var snack_value: Label
 var snack_count := 0
 var stage_start_snacks := 0
 var progress: ProgressBar
+var minimap: RaceMinimap
 var branch_banner: Label
 var course_hint_label: Label
 var race_lineup_open := false
@@ -258,6 +260,7 @@ func load_stage() -> void:
 	course = Course.new()
 	add_child(course)
 	course.build(stage, GARDEN_TRIAL_SEED if solo_trial or racing else run_seed, racing or (is_adventure() and adventure_is_race()))
+	minimap.set_course(course)
 	sector_times.clear()
 	world.environment.sky = course.make_sky(stage)
 	world.environment.fog_light_color = Course.HORIZON[stage]
@@ -504,6 +507,7 @@ func _process(delta: float) -> void:
 		if music_player.playing and music_player.stream_paused == play_music:
 			music_player.stream_paused = not play_music
 	hud_card.visible = racing_view
+	minimap.visible = racing_view
 	pause_button.visible = racing_view
 	footer.visible = racing_view and show_shortcuts
 	start_prompt.visible = active and not game_paused and (grid_time > 0.0 or start_message_time > 0.0)
@@ -529,6 +533,7 @@ func _process(delta: float) -> void:
 	race_label.visible = not race_label.text.is_empty()
 	progress.value = clampf(-ball.position.z / course.goal_distance, 0.0, 1.0)
 	progress.queue_redraw()
+	minimap.redraw_racers(delta)
 	if lab_visible:
 		var backend := str(ProjectSettings.get_setting("physics/3d/physics_engine"))
 		lab.text = "物理引擎 %s  |  %d 赫兹  |  连续碰撞检测开启\n最高速度 %05.1f 米/秒  |  加速度 %05.1f 米/秒²\n位置 %s" % [
@@ -761,33 +766,48 @@ func show_story_result(heading: String, detail: String) -> void:
 	race_result_ambient.texture = race_result_art.texture
 	race_result_backdrop.show()
 	result_panel.add_theme_stylebox_override("panel", panel_style(Color("#17263af5"), 20, 18))
-	for heading_label: Label in choices.get_children():
-		heading_label.add_theme_color_override("font_color", Color("#f8f1ec"))
-		heading_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var title_label: Label = choices.get_child(0)
+	title_label.add_theme_color_override("font_color", Color("#ffe1a2"))
+	title_label.add_theme_color_override("font_outline_color", Color("#47334c"))
+	title_label.add_theme_constant_override("outline_size", 4)
+	var story_copy: Label = choices.get_child(1)
+	story_copy.add_theme_color_override("font_color", Color("#f8f1ec"))
+	story_copy.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 24)
 	grid.add_theme_constant_override("v_separation", 8)
 	choices.add_child(grid)
-	var portrait := get_viewport().get_visible_rect().size.y > get_viewport().get_visible_rect().size.x
 	var summary := ["本关用时  " + time_text(stage_time), "跳跃次数  %d" % stage_actions.x,
 		"碰撞次数  %d" % stage_actions.y, "刹车次数  %d" % stage_actions.z]
 	for item in summary:
-		label(grid, item, 32 if portrait else 22, Color("#e3effa")).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	resize_story_result(get_viewport().get_visible_rect().size)
+		label(grid, item, 25, Color("#e3effa")).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	refresh_story_layout.call_deferred()
+
+
+func refresh_story_layout() -> void:
+	if story_result_open:
+		resize_story_result(get_viewport().get_visible_rect().size)
 
 
 func resize_story_result(dimensions: Vector2) -> void:
 	var portrait := dimensions.y > dimensions.x
-	var art_height := minf(dimensions.x * 0.57, maxf(0.0, dimensions.y - 1180.0)) if portrait else 0.0
+	var title_label: Label = choices.get_child(0)
+	title_label.add_theme_font_size_override("font_size", 76 if portrait else 46)
+	choices.get_child(1).add_theme_font_size_override("font_size", 39 if portrait else 25)
+	for metric: Label in choices.get_child(2).get_children():
+		metric.add_theme_font_size_override("font_size", 38 if portrait else 25)
+	result_panel.custom_minimum_size.x = dimensions.x * (0.90 if portrait else 0.53)
+	var panel_height := result_panel.get_combined_minimum_size().y
+	var art_height := minf(dimensions.x * 0.72, maxf(0.0, dimensions.y - panel_height - 26.0)) if portrait else 0.0
 	race_result_ambient.visible = not portrait
 	race_result_art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED if portrait else TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	race_result_art.offset_left = 0.0 if portrait else dimensions.x * 0.56
 	race_result_art.offset_right = 0.0 if portrait else -20.0
 	race_result_art.offset_bottom = art_height - dimensions.y if portrait else 0.0
-	overlay.offset_top = art_height
+	overlay.offset_top = maxf(0.0, art_height - 9.0)
+	overlay.offset_bottom = minf(0.0, art_height + panel_height + 10.0 - dimensions.y) if portrait else 0.0
 	overlay.offset_right = 0.0 if portrait else -dimensions.x * 0.43
-	result_panel.custom_minimum_size.x = dimensions.x * (0.90 if portrait else 0.52)
 
 
 func show_homecoming() -> void:
@@ -1542,6 +1562,18 @@ func create_hud() -> void:
 	pause_button.pressed.connect(toggle_pause)
 	hud.add_child(pause_button)
 	pause_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	minimap = RaceMinimap.new()
+	minimap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.add_child(minimap)
+	minimap.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	minimap.hide()
+	var map_background := Panel.new()
+	map_background.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	map_background.add_theme_stylebox_override("panel", panel_style(Color("#152a3cdd"), 18, 0))
+	minimap.add_child(map_background)
+	minimap.move_child(map_background, 0)
+	map_background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	minimap.markers.draw.connect(func(): minimap.draw_racers(ball, opponents, player_marker_color))
 	footer = label(hud, "方向键 / WASD 移动    Shift 刹车    空格 跳跃    Esc 暂停", 17)
 	footer.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	footer.position += Vector2(34, -31)
@@ -1662,6 +1694,10 @@ func resize_hud() -> void:
 	pause_button.offset_top = 26
 	pause_button.offset_bottom = 130 if portrait else 80
 	pause_button.add_theme_font_size_override("font_size", 34 if portrait else 21)
+	minimap.offset_left = -343 if portrait else -218
+	minimap.offset_right = -28
+	minimap.offset_top = 151 if portrait else 97
+	minimap.offset_bottom = 548 if portrait else 351
 	if is_instance_valid(race_standings):
 		resize_race_results(dimensions)
 	elif story_result_open:
@@ -1698,6 +1734,7 @@ func show_panel(heading: String, detail: String) -> void:
 	race_result_art.texture = null
 	race_result_ambient.texture = null
 	overlay.offset_right = 0.0
+	overlay.offset_bottom = 0.0
 	var portrait := get_viewport().get_visible_rect().size.y > get_viewport().get_visible_rect().size.x
 	result_panel.custom_minimum_size.x = 880 if portrait else 470
 	result_panel.add_theme_stylebox_override("panel", panel_style(Color.TRANSPARENT if main_menu_open else Color("#f6eee5"), 16, 27))
