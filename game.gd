@@ -856,7 +856,7 @@ func resize_story_result(dimensions: Vector2) -> void:
 		var badge: PanelContainer = summary_row.get_child(1)
 		var rating: HBoxContainer = badge.get_child(0)
 		rating.get_child(0).add_theme_font_size_override("font_size", 30 if portrait else 18)
-		rating.get_child(1).add_theme_font_size_override("font_size", 72 if portrait else 46)
+		rating.get_child(1).add_theme_font_size_override("font_size", 108 if portrait else 72)
 	result_panel.custom_minimum_size.x = dimensions.x * (0.90 if portrait else 0.53)
 	var panel_height := result_panel.get_combined_minimum_size().y
 	var art_height := minf(dimensions.x * 0.72, maxf(0.0, dimensions.y - panel_height - 26.0)) if portrait else 0.0
@@ -1497,13 +1497,20 @@ func show_collection(gallery: bool) -> void:
 	else:
 		for id in Achievements.ENTRIES:
 			var entry: Array = Achievements.ENTRIES[id]
+			var unlocked: bool = achievements.has(id)
 			var row := PanelContainer.new()
 			row.add_theme_stylebox_override("panel", panel_style(Color("#e9dfd4"), 9, 8))
 			list.add_child(row)
 			var copy := VBoxContainer.new()
 			row.add_child(copy)
-			label(copy, entry[0] + (" · 已解锁" if achievements.has(id) else ""), 34 if portrait else 21)
-			label(copy, entry[1], 27 if portrait else 17, Color("#655974"))
+			var heading := HBoxContainer.new()
+			copy.add_child(heading)
+			label(heading, entry[0], 46 if portrait else 30).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			var status := label(heading, "已解锁" if unlocked else "未解锁", 35 if portrait else 23,
+				Color("#18583d") if unlocked else Color("#683947"))
+			status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			var condition := label(copy, entry[1], 35 if portrait else 23, Color("#564962"))
+			condition.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var tabs := HBoxContainer.new()
 	choices.add_child(tabs)
 	add_choice("成就" if gallery else "图鉴", show_collection.bind(not gallery), tabs).size_flags_horizontal = Control.SIZE_EXPAND_FILL
