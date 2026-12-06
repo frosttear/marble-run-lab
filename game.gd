@@ -119,6 +119,7 @@ var snack_count := 0
 var stage_start_snacks := 0
 var progress: ProgressBar
 var branch_banner: Label
+var course_hint_label: Label
 var race_lineup_open := false
 var overlay: CenterContainer
 var choices: VBoxContainer
@@ -241,6 +242,7 @@ func load_stage() -> void:
 	race_result_ambient.texture = null
 	race_standings = null
 	title.text = "%d/%d  ·  %s" % [stage + 1, Course.TITLES.size(), Course.TITLES[stage]] if is_adventure() else Course.TITLES[stage]
+	course_hint_label.text = Course.HINTS[stage]
 	if is_adventure():
 		if upgrade_pending:
 			stage_time = splits[-1]
@@ -452,6 +454,7 @@ func _process(delta: float) -> void:
 	if not racing_view:
 		return
 	update_bonus_label()
+	update_branch_banner(-ball.position.z)
 	stats.text = time_text(stage_time)
 	var velocity := ball.linear_velocity
 	speed_value.text = str(roundi(Vector2(velocity.x, velocity.z).length() * 3.6))
@@ -538,7 +541,7 @@ func apply_wall_slowdown(racer: RigidBody3D) -> void:
 
 func update_branch(distance: float, airborne := false) -> void:
 	var route := course.bonus_route
-	if not is_adventure() or branch_cleared or route == Vector3.ZERO:
+	if branch_cleared or route == Vector3.ZERO:
 		return
 	var lateral := (ball.position.x - course.center_at(distance)) * route.z
 	# A jump can carry the ball over the low divider. Use the horizontal
@@ -552,7 +555,21 @@ func update_branch(distance: float, airborne := false) -> void:
 		branch_entered = true
 	elif branch_entered and distance >= route.y:
 		branch_cleared = true
-		branch_banner.show()
+		update_branch_banner(distance)
+
+
+func update_branch_banner(distance: float) -> void:
+	var route := course.bonus_route
+	var route_name := "奖励路线" if is_adventure() else "特殊路线"
+	if branch_cleared:
+		branch_banner.text = route_name + "已完成"
+	elif route != Vector3.ZERO and distance >= route.x - 65.0 and distance < route.y:
+		var direction := "左侧" if route.z < 0.0 else "右侧"
+		branch_banner.text = route_name + "进行中" if branch_entered else "%s在%s · 沿紫色标线" % [route_name, direction]
+	else:
+		branch_banner.hide()
+		return
+	branch_banner.show()
 
 
 func update_bonus_label() -> void:
@@ -561,10 +578,6 @@ func update_bonus_label() -> void:
 		for index in upgrades.size():
 			if upgrades[index] > 0:
 				effects.append("%s %d 级" % [UPGRADES[index], upgrades[index]])
-	var route := course.bonus_route
-	var distance := -ball.position.z
-	if is_adventure() and active and not branch_cleared and route != Vector3.ZERO and distance > route.x - 24.0 and distance < route.y + 20.0:
-		effects.append("紫色支路 · 额外强化")
 	bonus_label.text = "  /  ".join(effects)
 	bonus_label.visible = not effects.is_empty()
 
@@ -996,15 +1009,16 @@ func show_race_lineup() -> void:
 	lineup.add_theme_constant_override("v_separation", 10)
 	choices.add_child(lineup)
 	var roles := ButtonGroup.new()
-	add_lineup_entry(lineup, roles, -1, "羊羊", "我们家的小公主", YANGYANG_COLOR)
+	var portraits := load("res://art/race-results/01.webp") as Texture2D
+	add_lineup_entry(lineup, roles, -1, "羊羊", "我们家的小公主", YANGYANG_COLOR, portraits)
 	for i in opponents.size():
 		var opponent := opponents[i]
-		add_lineup_entry(lineup, roles, i, opponent.racer_name, opponent.introduction, opponent.marker_color)
+		add_lineup_entry(lineup, roles, i, opponent.racer_name, opponent.introduction, opponent.marker_color, portraits)
 	add_choice("出发  ·  回车", begin_lineup_race)
 	add_choice("返回选关", open_race_picker)
 
 
-func add_lineup_entry(lineup: GridContainer, roles: ButtonGroup, slot: int, racer_name: String, introduction: String, color: Color) -> void:
+func add_lineup_entry(lineup: GridContainer, roles: ButtonGroup, slot: int, racer_name: String, introduction: String, color: Color, portraits: Texture2D) -> void:
 	var dimensions := get_viewport().get_visible_rect().size
 	var portrait := dimensions.y > dimensions.x
 	var entry := VBoxContainer.new()
@@ -1025,11 +1039,24 @@ func add_lineup_entry(lineup: GridContainer, roles: ButtonGroup, slot: int, race
 	border.add_child(swatch)
 	var button := Button.new()
 	button.text = racer_name
+	# Portrait centers in the shared garden illustration, measured on a 640 × 360 preview.
+	var centers := [Vector2(513, 139), Vector2(558, 94), Vector2(413, 103), Vector2(225, 140),
+		Vector2(293, 74), Vector2(73, 130), Vector2(151, 94), Vector2(290, 165)]
+	var portrait_size := 51.0 if slot == 6 else 69.0
+	var region := Rect2(centers[slot + 1] - Vector2.ONE * portrait_size * 0.5, Vector2.ONE * portrait_size)
+	var scale_to_atlas := portraits.get_size() / Vector2(640, 360)
+	var avatar := AtlasTexture.new()
+	avatar.atlas = portraits
+	avatar.region = Rect2(region.position * scale_to_atlas, region.size * scale_to_atlas)
+	avatar.filter_clip = true
+	button.icon = avatar
+	button.expand_icon = true
+	button.add_theme_constant_override("icon_max_width", 64 if portrait else 42)
 	button.toggle_mode = true
 	button.button_group = roles
 	button.button_pressed = selected_race_slot == slot
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	button.custom_minimum_size.y = 70 if portrait else 36
+	button.custom_minimum_size.y = 76 if portrait else 50
 	button.add_theme_font_size_override("font_size", 31 if portrait else 20)
 	button.add_theme_stylebox_override("normal", panel_style(Color("#40566e"), 8, 4))
 	var selected_style := panel_style(Color("#5c3976"), 8, 4)
@@ -1282,7 +1309,15 @@ func create_hud() -> void:
 	hud_top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud_top.add_theme_constant_override("separation", 9)
 	hud_card.add_child(hud_top)
-	title = hud_label(hud_top, "", Color("#e2eaf1"))
+	var course_heading := HBoxContainer.new()
+	course_heading.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	course_heading.add_theme_constant_override("separation", 18)
+	hud_top.add_child(course_heading)
+	title = hud_label(course_heading, "", Color("#e2eaf1"))
+	course_hint_label = hud_label(course_heading, "", Color("#c4d5e2"))
+	course_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	course_hint_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	course_hint_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	var telemetry := HBoxContainer.new()
 	telemetry.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	telemetry.add_theme_constant_override("separation", 22)
@@ -1419,6 +1454,7 @@ func resize_hud() -> void:
 	start_hint.add_theme_font_size_override("font_size", 46 if portrait else 32)
 	hud_card.custom_minimum_size.x = 790 if portrait else 430
 	title.add_theme_font_size_override("font_size", 35 if portrait else 21)
+	course_hint_label.add_theme_font_size_override("font_size", 27 if portrait else 17)
 	stats.add_theme_font_size_override("font_size", 59 if portrait else 34)
 	speed_value.add_theme_font_size_override("font_size", 66 if portrait else 38)
 	snack_value.add_theme_font_size_override("font_size", 33 if portrait else 21)

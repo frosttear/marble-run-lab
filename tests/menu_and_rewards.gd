@@ -36,6 +36,14 @@ func check_features() -> void:
 		return
 
 	var route: Vector3 = game.course.bonus_route
+	game.update_branch_banner(route.x - 58.0)
+	if not game.branch_banner.visible or not game.branch_banner.text.contains("左侧"):
+		fail("the route banner should announce the entrance side before the fork")
+		return
+	game.update_branch_banner(route.x - 70.0)
+	if game.branch_banner.visible:
+		fail("the route banner should stay hidden away from the fork")
+		return
 	var end := route.y
 	game.ball.position.x = game.course.center_at(end) + route.z * 3.0
 	game.update_branch(end)

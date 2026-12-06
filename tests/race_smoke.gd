@@ -38,6 +38,10 @@ func setup() -> void:
 	if game.active or not game.race_lineup_open or not game.overlay.visible or game.grid_time != 0.0:
 		fail("the lineup must be visible before the countdown starts")
 		return
+	var portraits: Array = game.choices.find_children("*", "Button", true, false).filter(func(button: Button): return button.icon is AtlasTexture)
+	if portraits.size() != 8:
+		fail("the lineup must show all eight racer portraits")
+		return
 	var selected := names.find("枫叶") if "--maple" in args else -1
 	var original_visual: Node3D = game.cat_visual
 	if selected >= 0:
