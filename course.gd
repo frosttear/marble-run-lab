@@ -64,6 +64,8 @@ var elapsed := 0.0
 var deck_material: ShaderMaterial
 var toy_meshes: Dictionary = {}
 var road_sections: Array[Vector4] = []
+var snack_guides: Array[Vector2] = []
+var snack_gate_distances: Array[float] = []
 var collectibles: Array[Area3D] = []
 var collectible_visuals: Array[Node3D] = []
 
@@ -85,6 +87,9 @@ func build(stage: int, run_seed: int, race_pickups := false) -> void:
 			add_child(garden)
 			garden.build(deck_material, run_seed)
 			boosts.append_array(garden.boosts)
+			for opening: Vector2 in Garden.CHICANES:
+				snack_guides.append(Vector2(opening.x - 3.0, opening.y * 3.12))
+			snack_guides.append(Vector2(856.0, 0.0))
 			lane_hurdle(Garden.center(754.8), 754.8, Garden.height(754.8), 5.2)
 			add_finish(Garden.LENGTH, Garden.height(Garden.LENGTH), Garden.center(Garden.LENGTH), Garden.WIDTH * 2)
 		1:
@@ -441,6 +446,8 @@ func snow_hurdle(z: float) -> void:
 	# The center is the fast jump line. A narrow side lane stays open.
 	snow_block(z, -0.8, Vector3(5.6, 0.66, 0.8), Color("#e3a64e"))
 	snow_warning(z - 11.0)
+	snack_guides.append(Vector2(z - 4.0, 2.88))
+	snack_guides.append(Vector2(z + 1.0, 2.88))
 
 
 func crossing_arm(z: float, y: float, x: float, rotating: bool, phase: float) -> void:
@@ -611,6 +618,10 @@ func lane_hurdle(x: float, z: float, y: float, width: float) -> void:
 	base.position = Vector3(x, y + 0.33, -z)
 	add_child(base)
 	toy_block(base, Vector3(width, 0.66, 0.85), Color("#df9864"), true)
+	if bridge:
+		var open_side := -signf(x)
+		snack_guides.append(Vector2(z - 4.0, open_side * 1.8))
+		snack_guides.append(Vector2(z + 1.0, open_side * 1.8))
 
 
 func add_wind_zone(start: float, end: float, y: float, force: float) -> void:
@@ -636,6 +647,7 @@ func market_target(z: float, fallback: float) -> float:
 
 
 func add_crossing_gate(z: float, floor_y: float, phase: float) -> void:
+	snack_gate_distances.append(z)
 	var body := moving_box(Vector3(0, floor_y + 0.42, -z), Vector3(2.75, 0.84, 0.75), DANGER)
 	configure_motion(body, 2.2, 0.92, phase + z * 0.12)
 	strip(z, floor_y + 0.015, 7.7, 0.16, DANGER)
@@ -644,6 +656,7 @@ func add_crossing_gate(z: float, floor_y: float, phase: float) -> void:
 func add_boost_pad(z: float, floor_y: float, x: float, width: float) -> void:
 	strip(z, floor_y + 0.015, width, 2.4, BOOST, x)
 	boosts.append(sensor(Vector3(x, floor_y + 0.65, -z), Vector3(width, 1.4, 2.4)))
+	snack_guides.append(Vector2(z - 2.5, x - center_at(z - 2.5)))
 
 
 func add_rainbow_gate(z: float, floor_y: float) -> void:
@@ -677,6 +690,8 @@ func add_rainbow_gate(z: float, floor_y: float) -> void:
 	var gate := sensor(Vector3(0, floor_y + 1.6, -z), Vector3(RAINBOW_GATE_HALF_WIDTH * 2.0, 3.2, 0.65))
 	gate.set_meta("passed_racers", {})
 	rainbow_gates.append(gate)
+	for approach in [10.0, 5.0, 0.0]:
+		snack_guides.append(Vector2(z - approach, -center_at(z - approach)))
 
 
 func rainbow_gate_impulse(offset: float) -> float:
@@ -868,9 +883,8 @@ func mover_position_at(body: AnimatableBody3D, time: float) -> Vector3:
 
 
 func build_pickups(race_pickups: bool) -> void:
-	var spacing := 32.0 if race_pickups else 42.0
+	var spacing := 31.0 if race_pickups else 38.0
 	var intervals := ceili((goal_distance - 36.0) / spacing)
-	var lanes: Array[float] = [-0.54, 0.0, 0.54]
 	var fish := SphereMesh.new()
 	fish.radius = 0.27
 	fish.height = 0.54
@@ -880,13 +894,41 @@ func build_pickups(race_pickups: bool) -> void:
 	tail.size = Vector3(0.18, 0.25, 0.12)
 	var fish_material := make_material(Color("#f2c879"), true)
 	var tail_material := make_material(Color("#ed9f69"), true)
+	var distances: Array[float] = []
+	for guide in snack_guides:
+		distances.append(guide.x)
 	for row in intervals + 1:
 		var z := lerpf(16.0, goal_distance - 20.0, float(row) / intervals)
-		for lane in lanes.size():
-			if not race_pickups and lane != (row + 1) % lanes.size():
-				continue
-			var x := center_at(z) + lanes[lane] * width_at(z)
-			add_pickup(Vector3(x, pickup_floor_height(z) + 0.98, -z), fish, tail, fish_material, tail_material)
+		for gate in snack_gate_distances:
+			if absf(gate - z) < 2.0:
+				z = gate - 4.0
+				break
+		if not snack_guides.any(func(guide: Vector2): return absf(guide.x - z) < 8.0):
+			distances.append(z)
+	distances.sort()
+	for z in distances:
+		var x := snack_line_at(z)
+		var at := Vector3(x, pickup_floor_height(z) + 0.98, -z)
+		add_pickup(at, fish, tail, fish_material, tail_material)
+		# Give the opening pack room to spread before the first obstacle.
+		if race_pickups and is_equal_approx(z, 16.0):
+			for side: float in [-1.0, 1.0]:
+				add_pickup(at + Vector3.RIGHT * side * 1.8, fish, tail, fish_material, tail_material)
+
+
+func snack_line_at(z: float) -> float:
+	var center := center_at(z)
+	if garden and z >= Garden.FORK_START and z <= Garden.FORK_END:
+		return Garden.lane(z, 1.0)
+	var turn := clampf((forward_at(z + 5.0).x - forward_at(z - 5.0).x) * 3.0, -0.9, 0.9)
+	var offset := turn
+	var distance := 12.0
+	for guide in snack_guides:
+		var gap := absf(guide.x - z)
+		if gap < distance:
+			distance = gap
+			offset = lerpf(turn, guide.y, 1.0 - smoothstep(0.0, 12.0, gap))
+	return center + clampf(offset, -width_at(z) + 1.0, width_at(z) - 1.0)
 
 
 func pickup_floor_height(z: float) -> float:
