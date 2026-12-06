@@ -760,12 +760,14 @@ func show_upgrade_picker() -> void:
 	add_choice("主菜单", show_main_menu)
 
 
-func adventure_grade_index(course_index: int, elapsed: float) -> int:
+func adventure_grade_index(course_index: int, elapsed: float, collisions := 0) -> int:
 	var target: float = ADVENTURE_RACE_GRADE_TARGETS.get(course_index, ADVENTURE_LIMITS[course_index])
-	var limits := [0.76, 0.88, 0.96]
-	for index in limits.size():
-		if elapsed <= target * limits[index]:
-			return index
+	if elapsed <= target * 0.70 and collisions <= 5:
+		return 0
+	if elapsed <= target * 0.85:
+		return 1
+	if elapsed <= target * 0.96:
+		return 2
 	return 3
 
 
@@ -792,6 +794,7 @@ func show_story_result(heading: String, detail: String, cleared := false) -> voi
 	choices.add_child(summary_row)
 	var grid := GridContainer.new()
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 24)
 	grid.add_theme_constant_override("v_separation", 8)
@@ -801,9 +804,10 @@ func show_story_result(heading: String, detail: String, cleared := false) -> voi
 	for item in summary:
 		label(grid, item, 25, Color("#e3effa")).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if cleared:
-		var grade := adventure_grade_index(stage, stage_time)
+		var grade := adventure_grade_index(stage, stage_time, stage_actions.y)
 		var color: Color = ADVENTURE_GRADE_COLORS[grade]
 		var badge := PanelContainer.new()
+		badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		var trim := panel_style(color, 18, 4)
 		trim.set_border_width_all(2)
 		trim.border_color = color.lightened(0.6)

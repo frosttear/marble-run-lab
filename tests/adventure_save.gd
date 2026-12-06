@@ -39,6 +39,9 @@ func check_adventure() -> void:
 		if game.adventure_grade_index(0, times[i]) != i:
 			fail("cleared-stage times should cover all four grade bands")
 			return
+	if game.adventure_grade_index(0, 83.6, 15) != 1 or game.adventure_grade_index(0, 80.0, 6) != 1:
+		fail("S requires both a faster time and a clean run")
+		return
 	var summary: HBoxContainer = game.choices.get_child(2)
 	if summary.get_child_count() != 2:
 		fail("the restored victory summary should show its grade after the statistics")
