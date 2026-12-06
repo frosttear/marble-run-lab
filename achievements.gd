@@ -22,8 +22,11 @@ const GALLERY := [
 	["羊羊的午睡", "garden", "res://art/gallery/yangyang-nap.webp"],
 	["羊羊醒啦", "first_s", "res://art/gallery/yangyang-awake.webp"],
 	["枫叶在书架上", "swap", "res://art/gallery/maple-books.webp"],
-	["待补充", "", ""],
-	["待补充", "", ""],
+	["枫叶看过来", "podium", "res://art/gallery/maple-box.webp"],
+	["羊羊的绿垫午睡", "workshop", "res://art/gallery/yangyang-green-cushion.webp"],
+	["积木花园 · 赛后", "garden", "res://art/gallery/blocks-picnic.webp"],
+	["溪谷木桥 · 赛后", "creek", "res://art/gallery/creek-play.webp"],
+	["雪坡驿站 · 赛后", "snow", "res://art/gallery/snow-play.webp"],
 	["待补充", "", ""],
 ]
 

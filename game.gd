@@ -1163,7 +1163,7 @@ func resize_race_results(dimensions: Vector2) -> void:
 	var tall := portrait and dimensions.y >= 1600.0
 	var art_height := minf(dimensions.x * 0.62, maxf(0.0, dimensions.y - (1180.0 if tall else 925.0))) if portrait else 0.0
 	race_result_ambient.visible = not portrait
-	race_result_art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED if portrait else TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	race_result_art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	race_result_art.offset_left = 0.0 if portrait else dimensions.x * 0.57 + 9.0
 	race_result_art.offset_right = 0.0 if portrait else -24.0
 	race_result_art.offset_bottom = art_height - dimensions.y if portrait else 0.0
@@ -1267,7 +1267,7 @@ func show_race_lineup() -> void:
 	lineup.add_theme_constant_override("v_separation", 10)
 	choices.add_child(lineup)
 	var roles := ButtonGroup.new()
-	var portraits := load("res://art/race-results/01.webp") as Texture2D
+	var portraits := load("res://art/racer-portraits.webp") as Texture2D
 	add_lineup_entry(lineup, roles, -1, "羊羊", "我们家的小公主", YANGYANG_COLOR, portraits)
 	for i in opponents.size():
 		var opponent := opponents[i]
@@ -1541,12 +1541,15 @@ func resize_collection_scroll(scroll: ScrollContainer, dimensions: Vector2) -> v
 
 func show_gallery_photo(photo_name: String, path: String) -> void:
 	show_panel(photo_name, "")
-	var portrait := get_viewport().get_visible_rect().size.y > get_viewport().get_visible_rect().size.x
+	var dimensions := get_viewport().get_visible_rect().size
+	var portrait := dimensions.y > dimensions.x
 	var photo := TextureRect.new()
 	photo.texture = load(path) as Texture2D
 	photo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	photo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	photo.custom_minimum_size = Vector2(720 if portrait else 450, 950 if portrait else 470)
+	var width := minf(dimensions.x * 0.8, 826 if portrait else 720)
+	var height := width * photo.texture.get_height() / photo.texture.get_width()
+	photo.custom_minimum_size = Vector2(width, minf(height, dimensions.y * 0.66))
 	choices.add_child(photo)
 	add_choice("返回图鉴", show_collection.bind(true))
 
