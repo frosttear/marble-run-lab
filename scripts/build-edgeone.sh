@@ -53,6 +53,8 @@ cp edgeone.json "$scratch/"
 sed -i '/<script src="index.js"><\/script>/i\  <script src="__WASM_LOADER__" data-wasm="__WASM_ASSET__" data-cache="__BROWSER_CACHE__"></script>' "$scratch/index.html"
 sed -i "s|__WASM_LOADER__|$loader_asset|; s|__WASM_ASSET__|$wasm_asset|; s|__BROWSER_CACHE__|$browser_cache|" "$scratch/index.html"
 grep -Fq "src=\"$loader_asset\" data-wasm=\"$wasm_asset\"" "$scratch/index.html"
+build_revision=$(git rev-parse --short=7 HEAD 2>/dev/null || true)
+sed -i "s|__GAME_BUILD__|$build_revision|" "$scratch/index.html"
 
 for file in "$scratch"/index.* "$scratch/edgeone.json" "$scratch/$loader_asset" "$scratch/$wasm_asset"; do
   if [[ "$browser_cache" == false && $(wc -c < "$file") -ge 25000000 ]]; then

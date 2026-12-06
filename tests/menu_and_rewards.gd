@@ -13,7 +13,13 @@ func check_features() -> void:
 	if not game.main_menu_open or not game.menu_art.visible or not game.menu_art.texture or not game.menu_title.visible:
 		fail("the main menu needs its illustrated backdrop")
 		return
+	if not game.menu_version.visible or game.menu_version.text != "v" + str(ProjectSettings.get_setting("application/config/version")):
+		fail("the main menu should show the configured version")
+		return
 	game.show_audio_settings(false)
+	if game.menu_version.visible:
+		fail("the version label should stay on the main menu")
+		return
 	game.toggle_audio(true, false)
 	game.toggle_audio(false, false)
 	var settings := ConfigFile.new()

@@ -79,6 +79,7 @@ var bonus_label: Label
 var pause_button: Button
 var menu_art: TextureRect
 var menu_title: Control
+var menu_version: Label
 var main_menu_open := false
 var game_paused := false
 var paused_velocities: Dictionary = {}
@@ -228,6 +229,7 @@ func load_stage() -> void:
 	main_menu_open = false
 	menu_art.hide()
 	menu_title.hide()
+	menu_version.hide()
 	game_paused = false
 	paused_velocities.clear()
 	branch_entered = false
@@ -1395,6 +1397,7 @@ func show_main_menu() -> void:
 	show_panel("", "")
 	menu_art.show()
 	menu_title.show()
+	menu_version.show()
 	var actions := GridContainer.new()
 	actions.columns = 2
 	actions.add_theme_constant_override("h_separation", 12)
@@ -1405,6 +1408,15 @@ func show_main_menu() -> void:
 	add_choice("动物竞速  ·  C", open_race_picker, actions)
 	add_choice("单图计时  ·  T", open_trial_picker, actions)
 	add_choice("设置", show_audio_settings.bind(false), actions).add_theme_font_override("font", INTERFACE_FONT)
+
+
+func version_caption() -> String:
+	var version := "v" + str(ProjectSettings.get_setting("application/config/version"))
+	if OS.has_feature("web"):
+		var build: Variant = JavaScriptBridge.eval("document.querySelector('meta[name=game-build]')?.content || ''", true)
+		if build is String and build.length() == 7 and build.is_valid_hex_number():
+			version += " · " + build
+	return version
 
 
 func toggle_pause() -> void:
@@ -1651,6 +1663,16 @@ func create_hud() -> void:
 	hud.add_child(menu_title)
 	menu_title.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	menu_title.hide()
+	menu_version = label(hud, version_caption(), 19, Color("#fff1d3"))
+	menu_version.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	menu_version.add_theme_color_override("font_outline_color", Color("#292034"))
+	menu_version.add_theme_constant_override("outline_size", 5)
+	menu_version.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	menu_version.offset_left = -380
+	menu_version.offset_right = -26
+	menu_version.offset_top = -64
+	menu_version.offset_bottom = -17
+	menu_version.hide()
 	race_result_backdrop = ColorRect.new()
 	race_result_backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.add_child(race_result_backdrop)
@@ -1710,6 +1732,7 @@ func resize_hud() -> void:
 	var dimensions := get_viewport().get_visible_rect().size
 	var portrait := dimensions.y > dimensions.x
 	menu_art.texture = MENU_PORTRAIT if portrait else MENU_LANDSCAPE
+	menu_version.add_theme_font_size_override("font_size", 31 if portrait else 19)
 	overlay.offset_top = dimensions.y * 0.52 if main_menu_open else 0.0
 	menu_title.offset_top = dimensions.y * (0.47 if portrait else 0.425)
 	menu_title.offset_bottom = dimensions.y * (0.68 if portrait else 0.62)
@@ -1769,6 +1792,7 @@ func panel_style(color: Color, radius: int, padding: float) -> StyleBoxFlat:
 
 
 func show_panel(heading: String, detail: String) -> void:
+	menu_version.visible = main_menu_open
 	story_result_open = false
 	race_standings = null
 	race_result_backdrop.hide()
