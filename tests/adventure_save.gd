@@ -46,9 +46,12 @@ func check_adventure() -> void:
 	if summary.get_child_count() != 2:
 		fail("the restored victory summary should show its grade after the statistics")
 		return
-	var rating: HBoxContainer = summary.get_child(1).get_child(0)
+	var rating: VBoxContainer = summary.get_child(1).get_child(0)
 	if rating.get_child(0).text != "过关评价" or rating.get_child(1).text != "A":
 		fail("the restored victory summary should show its grade after the statistics")
+		return
+	if game.choices.get_child(3).text != "还可强化 1 次" or not game.choices.get_child(4) is HBoxContainer:
+		fail("remaining upgrades should appear just before the upgrade buttons")
 		return
 	game.pick_upgrade(1)
 	game.start_trial()

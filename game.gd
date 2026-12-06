@@ -744,13 +744,14 @@ func finish_stage() -> void:
 
 
 func show_upgrade_picker() -> void:
-	var reward := "还可强化 %d 次" % reward_remaining if reward_remaining > 0 else "可以进入下一关"
-	show_story_result(Course.TITLES[stage] + " · 过关", ADVENTURE_TRANSITIONS[stage] + "\n\n" + reward, true)
+	show_story_result(Course.TITLES[stage] + " · 过关", ADVENTURE_TRANSITIONS[stage], true)
 	if last_upgrade >= 0:
 		var feedback := label(choices, "已强化 · %s %d 级" % [UPGRADES[last_upgrade], upgrades[last_upgrade]],
 			32 if get_viewport().get_visible_rect().size.y > get_viewport().get_visible_rect().size.x else 22, Color("#ffdb83"))
 		feedback.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	if reward_remaining > 0:
+		var portrait := get_viewport().get_visible_rect().size.y > get_viewport().get_visible_rect().size.x
+		label(choices, "还可强化 %d 次" % reward_remaining, 36 if portrait else 23, Color("#e3effa"))
 		var options := HBoxContainer.new()
 		choices.add_child(options)
 		for index in UPGRADES.size():
@@ -814,9 +815,9 @@ func show_story_result(heading: String, detail: String, cleared := false) -> voi
 		trim.border_color = color.lightened(0.6)
 		badge.add_theme_stylebox_override("panel", trim)
 		summary_row.add_child(badge)
-		var rating := HBoxContainer.new()
+		var rating := VBoxContainer.new()
 		rating.alignment = BoxContainer.ALIGNMENT_CENTER
-		rating.add_theme_constant_override("separation", 12)
+		rating.add_theme_constant_override("separation", 0)
 		badge.add_child(rating)
 		var caption := label(rating, "过关评价", 19, Color("#3c3352"))
 		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -842,10 +843,10 @@ func resize_story_result(dimensions: Vector2) -> void:
 		metric.add_theme_font_size_override("font_size", 38 if portrait else 25)
 	if summary_row.get_child_count() > 1:
 		var badge: PanelContainer = summary_row.get_child(1)
-		badge.custom_minimum_size.x = 238 if portrait else 147
-		var rating: HBoxContainer = badge.get_child(0)
-		rating.get_child(0).add_theme_font_size_override("font_size", 30 if portrait else 18)
-		rating.get_child(1).add_theme_font_size_override("font_size", 72 if portrait else 46)
+		badge.custom_minimum_size.x = 190 if portrait else 120
+		var rating: VBoxContainer = badge.get_child(0)
+		rating.get_child(0).add_theme_font_size_override("font_size", 24 if portrait else 15)
+		rating.get_child(1).add_theme_font_size_override("font_size", 56 if portrait else 34)
 	result_panel.custom_minimum_size.x = dimensions.x * (0.90 if portrait else 0.53)
 	var panel_height := result_panel.get_combined_minimum_size().y
 	var art_height := minf(dimensions.x * 0.72, maxf(0.0, dimensions.y - panel_height - 26.0)) if portrait else 0.0
