@@ -13,7 +13,7 @@ const TITLES = ["积木花园", "弹弹工坊", "彩虹坡道", "溪谷木桥", 
 const HINTS = [
 	"弯道内侧较快，冲刺段可用弹板跳过低栏。",
 	"入弯前减速，踩青色弹板跳过货架。",
-	"下坡进弯前减速，对准坡顶弹板飞越挡板。",
+	"入弯前减速，对准彩虹门中间可加速。",
 	"弯道接窄桥，提前刹车，等摆锤扫过。",
 	"过弯后左右绕开摊位，沿空档加速。",
 	"冰面弯道提前刹车，低栏可以跳过。",
@@ -23,6 +23,7 @@ const PALETTES = [Color("#51e6cf"), Color("#ffaa70"), Color("#ada5ff"), Color("#
 const DANGER = Color("#e07873")
 const BUMPERS = [Color("#e88886"), Color("#f3c46c"), Color("#81c1aa"), Color("#8ebce5"), Color("#b7a1d7")]
 const WIDTH := 8.0
+const RAINBOW_GATE_HALF_WIDTH := 3.65
 const AIR_WALL_HEIGHT := Garden.WALL_HEIGHT
 const BOOST = Color("#bdff73")
 const FINISH = Color("#fff3a2")
@@ -32,6 +33,7 @@ var accent: Color
 var finish: Area3D
 var sun: DirectionalLight3D
 var boosts: Array[Area3D] = []
+var rainbow_gates: Array[Area3D] = []
 var goal_distance: float
 var workshop := false
 var snowy := false
@@ -61,11 +63,12 @@ var hanger_colors: Array[StandardMaterial3D] = []
 var elapsed := 0.0
 var deck_material: ShaderMaterial
 var toy_meshes: Dictionary = {}
+var road_sections: Array[Vector4] = []
 var collectibles: Array[Area3D] = []
 var collectible_visuals: Array[Node3D] = []
 
 
-func build(stage: int, run_seed: int) -> void:
+func build(stage: int, run_seed: int, race_pickups := false) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([run_seed, stage])
 	coastal = stage == 6
@@ -81,8 +84,6 @@ func build(stage: int, run_seed: int) -> void:
 			garden = Garden.new()
 			add_child(garden)
 			garden.build(deck_material, run_seed)
-			collectibles.append_array(garden.collectibles)
-			collectible_visuals.append_array(garden.collectible_visuals)
 			boosts.append_array(garden.boosts)
 			lane_hurdle(Garden.center(754.8), 754.8, Garden.height(754.8), 5.2)
 			add_finish(Garden.LENGTH, Garden.height(Garden.LENGTH), Garden.center(Garden.LENGTH), Garden.WIDTH * 2)
@@ -102,8 +103,7 @@ func build(stage: int, run_seed: int) -> void:
 	build_air_balloons(stage)
 	build_pistons(stage, phase)
 	platform_lights(stage)
-	if stage != 0:
-		build_pickups(stage)
+	build_pickups(race_pickups)
 	if not garden:
 		if not snowy:
 			backstop()
@@ -192,6 +192,10 @@ func build_rainbow(side: float, phase: float, rng: RandomNumberGenerator) -> voi
 		add_boost_pad(z + 8.0, 0, -side * 1.85, 2.7)
 		side = -side
 	add_boost_pad(698, 0, 0, 3.6)
+	add_rainbow_gate(74, 0)
+	add_rainbow_gate(197, 4.6)
+	add_rainbow_gate(567, 2.6)
+	add_rainbow_gate(663, 0)
 	add_finish(710, 0)
 
 
@@ -321,6 +325,7 @@ func build_snow_ribbon(start: float, end: float, material: Material, slippery: b
 
 func build_bend(start: float, end: float, low: float, high: float, offset: float) -> void:
 	bend_sections.append(Vector3(start, end, offset))
+	road_sections.append(Vector4(start, end, low, high))
 	var edge := func(z: float, side: float) -> Vector3:
 		var t := inverse_lerp(start, end, z)
 		return Vector3(bend_offset(t, offset) + side * WIDTH * 0.5, lerpf(low, high, t), -z)
@@ -641,6 +646,44 @@ func add_boost_pad(z: float, floor_y: float, x: float, width: float) -> void:
 	boosts.append(sensor(Vector3(x, floor_y + 0.65, -z), Vector3(width, 1.4, 2.4)))
 
 
+func add_rainbow_gate(z: float, floor_y: float) -> void:
+	var colors := [Color("#ad89ed"), Color("#83a6ff"), Color("#61d9f3"), Color("#83e4a3"),
+		Color("#ffe483"), Color("#ffc075"), Color("#fa879f")]
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for band in colors.size():
+		var inner := 2.91 + 0.145 * band
+		var outer := inner + 0.145
+		for i in 24:
+			var a := PI * i / 24.0
+			var b := PI * (i + 1) / 24.0
+			var from := Vector3(cos(a), sin(a), 0)
+			var to := Vector3(cos(b), sin(b), 0)
+			for point: Vector3 in [from * inner, to * inner, to * outer, from * inner, to * outer, from * outer]:
+				surface.set_color(colors[band])
+				surface.add_vertex(point)
+	var arch := MeshInstance3D.new()
+	arch.mesh = surface.commit()
+	arch.position = Vector3(0, floor_y + 0.035, -z)
+	arch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var tint := StandardMaterial3D.new()
+	tint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	tint.cull_mode = BaseMaterial3D.CULL_DISABLED
+	tint.vertex_color_use_as_albedo = true
+	arch.material_override = tint
+	add_child(arch)
+	for index in 3:
+		strip(z - index * 1.05, floor_y + 0.024, 0.9 - index * 0.17, 0.28, Color("#fff399"))
+	var gate := sensor(Vector3(0, floor_y + 1.6, -z), Vector3(RAINBOW_GATE_HALF_WIDTH * 2.0, 3.2, 0.65))
+	gate.set_meta("passed_racers", {})
+	rainbow_gates.append(gate)
+
+
+func rainbow_gate_impulse(offset: float) -> float:
+	var alignment := 1.0 - clampf(absf(offset) / RAINBOW_GATE_HALF_WIDTH, 0.0, 1.0)
+	return lerpf(2.3, 9.2, alignment * alignment)
+
+
 func build_pistons(stage: int, phase: float) -> void:
 	# Distance and deck height. Keep clear of spring landings and branch entries.
 	var placements := [
@@ -799,7 +842,7 @@ func speed_limit(position: Vector3) -> float:
 	return 11.0
 
 
-func advance(delta: float) -> void:
+func advance(delta: float, snack_view_z := 0.0) -> void:
 	elapsed += delta
 	if beacon:
 		beacon.rotation.y = elapsed * 0.42
@@ -808,7 +851,7 @@ func advance(delta: float) -> void:
 	for hammer in hammers:
 		hammer.rotation.z = sin(elapsed * 1.25 + float(hammer.get_meta("initial_phase"))) * 0.72
 	for visual in collectible_visuals:
-		if is_instance_valid(visual):
+		if visual.is_visible_in_tree() and absf(visual.global_position.z - snack_view_z) < 90.0:
 			visual.rotate_y(delta * 1.8)
 	if garden:
 		garden.advance(delta)
@@ -824,37 +867,40 @@ func mover_position_at(body: AnimatableBody3D, time: float) -> Vector3:
 	return origin + travel * sin(time * frequency + phase)
 
 
-func build_pickups(stage: int) -> void:
-	var snack_positions: Array[Vector3] = []
-	if stage == 1:
-		for z in [9.0, 39.0, 93.0, 123.0, 283.0, 316.0, 381.0, 460.0, 586.0, 625.0]:
-			snack_positions.append(Vector3(0, 1.1, -z))
-	elif stage == 2:
-		for z in [15.0, 48.0, 83.0, 304.0, 351.0, 394.0, 437.0, 598.0, 635.0, 694.0]:
-			snack_positions.append(Vector3(0, 1.1, -z))
-	elif stage == 3:
-		for z: float in [18, 78, 113, 198, 266, 381, 425, 539, 590, 719]:
-			var y := 3.2 if z >= 165 and z <= 290 else (2.2 if z >= 511 and z <= 611 else 0.0)
-			snack_positions.append(Vector3(0, y + 1.1, -z))
-	elif stage == 4:
-		for z: float in [12, 63, 113, 212, 275, 374, 459, 588, 693, 758]:
-			var y := 3.8 if z >= 180 and z <= 303 else (2.4 if z >= 560 and z <= 612 else 0.0)
-			snack_positions.append(Vector3(0, y + 1.1, -z))
-	elif stage == 5:
-		for z: float in [23, 67, 105, 188, 225, 391, 478, 616, 706, 813]:
-			snack_positions.append(Vector3(snow_center(z), snow_height(z) + 1.1, -z))
-	else:
-		for z: float in [15, 68, 135, 249, 307, 449, 549, 687, 752, 862]:
-			var y := 4.0 if z >= 216 and z <= 345 else (5.2 if z >= 647 else 0.0)
-			snack_positions.append(Vector3(0, y + 1.1, -z))
-	for position in snack_positions:
-		add_pickup(position)
-		var next_z := -position.z + 3.2
-		var next_y := snow_height(next_z) + 1.1 if snowy else position.y
-		add_pickup(Vector3(center_at(next_z), next_y, -next_z))
+func build_pickups(race_pickups: bool) -> void:
+	var spacing := 32.0 if race_pickups else 42.0
+	var intervals := ceili((goal_distance - 36.0) / spacing)
+	var lanes: Array[float] = [-0.54, 0.0, 0.54]
+	var fish := SphereMesh.new()
+	fish.radius = 0.27
+	fish.height = 0.54
+	fish.radial_segments = 12
+	fish.rings = 6
+	var tail := BoxMesh.new()
+	tail.size = Vector3(0.18, 0.25, 0.12)
+	var fish_material := make_material(Color("#f2c879"), true)
+	var tail_material := make_material(Color("#ed9f69"), true)
+	for row in intervals + 1:
+		var z := lerpf(16.0, goal_distance - 20.0, float(row) / intervals)
+		for lane in lanes.size():
+			if not race_pickups and lane != (row + 1) % lanes.size():
+				continue
+			var x := center_at(z) + lanes[lane] * width_at(z)
+			add_pickup(Vector3(x, pickup_floor_height(z) + 0.98, -z), fish, tail, fish_material, tail_material)
 
 
-func add_pickup(at: Vector3) -> void:
+func pickup_floor_height(z: float) -> float:
+	if garden:
+		return Garden.height(z)
+	if snowy:
+		return snow_height(z)
+	for section in road_sections:
+		if z >= section.x and z <= section.y:
+			return lerpf(section.z, section.w, inverse_lerp(section.x, section.y, z))
+	return 0.0
+
+
+func add_pickup(at: Vector3, fish: Mesh, tail: Mesh, fish_material: Material, tail_material: Material) -> void:
 	var area := Area3D.new()
 	area.position = at
 	area.collision_layer = 0
@@ -868,14 +914,16 @@ func add_pickup(at: Vector3) -> void:
 	area.add_child(hit)
 	var visual := Node3D.new()
 	area.add_child(visual)
-	var bite := SphereMesh.new()
-	bite.radius = 0.27
-	bite.height = 0.54
 	var mesh := MeshInstance3D.new()
-	mesh.mesh = bite
-	mesh.material_override = make_material(Color("#f2c879"), true)
+	mesh.mesh = fish
+	mesh.material_override = fish_material
+	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	visual.add_child(mesh)
-	var fish_tail := box(visual, Vector3(0.18, 0.25, 0.12), Color("#ed9f69"), false, true)
+	var fish_tail := MeshInstance3D.new()
+	fish_tail.mesh = tail
+	fish_tail.material_override = tail_material
+	fish_tail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	visual.add_child(fish_tail)
 	fish_tail.position.x = -0.27
 	fish_tail.rotation.z = 0.65
 	collectibles.append(area)
@@ -883,6 +931,7 @@ func add_pickup(at: Vector3) -> void:
 
 
 func track(x: float, start: float, end: float, low: float, high: float, width: float) -> void:
+	road_sections.append(Vector4(start, end, low, high))
 	var angle := atan2(high - low, end - start)
 	var basis := Basis(Vector3.RIGHT, angle)
 	var top := Vector3(x, (low + high) / 2, -(start + end) / 2)

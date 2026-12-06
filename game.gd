@@ -42,6 +42,7 @@ const RACE_SOUNDS := {
 	&"boost": preload("res://art/sfx/boost.wav"),
 	&"snack": preload("res://art/sfx/snack.wav"),
 }
+const RACE_MUSIC := preload("res://art/sfx/race-loop.ogg")
 
 var stage := 0
 var solo_trial := false
@@ -64,6 +65,7 @@ var paused_velocities: Dictionary = {}
 var wall_hit_cooldown := 0.0
 var impact_sound_cooldown := 0.0
 var sound_players: Dictionary[StringName, AudioStreamPlayer] = {}
+var music_player := AudioStreamPlayer.new()
 var race_difficulty := 0
 var grid_time := 0.0
 var start_message_time := 0.0
@@ -135,6 +137,9 @@ var choices: VBoxContainer
 
 
 func _ready() -> void:
+	music_player.stream = RACE_MUSIC
+	music_player.volume_db = -23.0
+	add_child(music_player)
 	for cue in RACE_SOUNDS:
 		var player := AudioStreamPlayer.new()
 		player.stream = RACE_SOUNDS[cue]
@@ -229,7 +234,7 @@ func load_stage() -> void:
 		ball.queue_free()
 	course = Course.new()
 	add_child(course)
-	course.build(stage, GARDEN_TRIAL_SEED if solo_trial or racing else run_seed)
+	course.build(stage, GARDEN_TRIAL_SEED if solo_trial or racing else run_seed, racing or (is_adventure() and adventure_is_race()))
 	sector_times.clear()
 	world.environment.sky = course.make_sky(stage)
 	world.environment.fog_light_color = Course.HORIZON[stage]
@@ -243,6 +248,8 @@ func load_stage() -> void:
 	course.finish.body_entered.connect(on_finish)
 	for boost_pad in course.boosts:
 		boost_pad.body_entered.connect(on_boost)
+	for gate in course.rainbow_gates:
+		gate.body_entered.connect(on_rainbow_gate.bind(gate))
 	for pickup in course.collectibles:
 		pickup.body_entered.connect(on_pickup.bind(pickup))
 	active = true
@@ -325,7 +332,7 @@ func _physics_process(delta: float) -> void:
 	start_message_time = maxf(0.0, start_message_time - delta)
 	wall_hit_cooldown = maxf(0.0, wall_hit_cooldown - delta)
 	impact_sound_cooldown = maxf(0.0, impact_sound_cooldown - delta)
-	course.advance(delta)
+	course.advance(delta, ball.position.z)
 	for opponent in opponents:
 		opponent.drive(course, delta, stage_time, race_difficulty, race_racers)
 	var velocity := ball.linear_velocity
@@ -462,6 +469,11 @@ func _process(delta: float) -> void:
 			button.text = caption if show_shortcuts else caption.get_slice("  ·  ", 0)
 	update_render_budget()
 	var racing_view := active and not game_paused and not overlay.visible
+	if DisplayServer.get_name() != "headless":
+		if racing_view and not music_player.playing:
+			music_player.play()
+		if music_player.playing and music_player.stream_paused == racing_view:
+			music_player.stream_paused = not racing_view
 	hud_card.visible = racing_view
 	pause_button.visible = racing_view
 	footer.visible = racing_view and show_shortcuts
@@ -524,6 +536,24 @@ func update_camera(weight: float) -> void:
 func on_boost(body: Node3D) -> void:
 	if active and not game_paused and body == ball:
 		apply_boost.call_deferred()
+
+
+func on_rainbow_gate(body: Node3D, gate: Area3D) -> void:
+	if not active or game_paused or not body is RigidBody3D:
+		return
+	var racer := body as RigidBody3D
+	if racer != ball and (not racer is RaceOpponent or (racer as RaceOpponent).finish_order > 0):
+		return
+	var forward := course.forward_at(-gate.position.z)
+	var passed: Dictionary = gate.get_meta("passed_racers")
+	var racer_id := racer.get_instance_id()
+	if passed.has(racer_id) or racer.linear_velocity.dot(forward) <= 0.5:
+		return
+	passed[racer_id] = true
+	var impulse := forward * course.rainbow_gate_impulse(racer.position.x - gate.position.x)
+	racer.apply_central_impulse.call_deferred(impulse)
+	if racer == ball:
+		play_sound(&"boost")
 
 
 func on_pickup(body: Node3D, pickup: Area3D) -> void:

@@ -151,6 +151,8 @@ func step() -> void:
 				x_target = -2.8 if hazard.position.x >= 0 else 2.8
 				break
 	x_target = game.course.market_target(distance, x_target)
+	if game.stage == 2 and ((distance > 172.0 and distance < 185.0) or (distance > 601.0 and distance < 616.0)):
+		x_target = 3.05
 	if game.course.bridge and distance > 565 and distance < 582:
 		x_target = -1.65
 	elif game.course.bridge and distance > 241 and distance < 255:

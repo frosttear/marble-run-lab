@@ -50,8 +50,6 @@ var palette: Dictionary = {}
 var gates: Array[AnimatableBody3D] = []
 var pendulums: Array[AnimatableBody3D] = []
 var turntables: Array[AnimatableBody3D] = []
-var collectibles: Array[Area3D] = []
-var collectible_visuals: Array[Node3D] = []
 var boosts: Array[Area3D] = []
 var stage_clock := 0.0
 
@@ -87,9 +85,6 @@ static func lane(z: float, side: float) -> float:
 
 func advance(delta: float) -> void:
 	stage_clock += delta
-	for visual in collectible_visuals:
-		if is_instance_valid(visual):
-			visual.rotate_y(delta * 1.8)
 	for i in range(gates.size()):
 		var z: float = MOVING_GATES[i]
 		gates[i].position.x = center(z) + 2.9 * sin(stage_clock * (1.12 + i * 0.17) + i * 2.08)
@@ -138,65 +133,10 @@ func build(deck: Material, seed_value: int) -> void:
 	build_pendulum(892.0)
 	build_turntable(606.0)
 	build_turntable(863.0)
-	build_pickups()
 	build_boost_pads()
 	build_shortcut_signs()
 	build_boost_lane()
 	flush_props()
-
-
-func build_pickups() -> void:
-	for i in range(10):
-		var z := 30.0 + i * 88.0
-		var side := -1.55 if i % 2 == 0 else 1.55
-		add_pickup(Vector3(center(z) + side, height(z) + 1.12, -z))
-		z += 3.2
-		add_pickup(Vector3(center(z) + side, height(z) + 1.12, -z))
-
-
-func add_pickup(at: Vector3) -> void:
-	var area := Area3D.new()
-	area.position = at
-	area.collision_layer = 0
-	area.collision_mask = 2
-	area.set_meta("pickup_kind", "snack")
-	add_child(area)
-	var hit := CollisionShape3D.new()
-	var sphere := SphereShape3D.new()
-	sphere.radius = 0.62
-	hit.shape = sphere
-	area.add_child(hit)
-	var visual := Node3D.new()
-	area.add_child(visual)
-	var fish := SphereMesh.new()
-	fish.radius = 0.28
-	fish.height = 0.56
-	var body := MeshInstance3D.new()
-	body.mesh = fish
-	body.material_override = pickup_material(Color("#f2c879"))
-	visual.add_child(body)
-	var tail := SphereMesh.new()
-	tail.radius = 0.14
-	tail.height = 0.28
-	var fin := MeshInstance3D.new()
-	fin.mesh = tail
-	fin.position.x = -0.28
-	fin.scale = Vector3(0.8, 1.2, 0.5)
-	fin.material_override = pickup_material(Color("#ed9f69"))
-	visual.add_child(fin)
-	collectibles.append(area)
-	collectible_visuals.append(visual)
-
-
-func pickup_material(tint: Color) -> StandardMaterial3D:
-	var result := StandardMaterial3D.new()
-	result.albedo_color = tint
-	result.roughness = 0.25
-	result.metallic = 0.25
-	result.emission_enabled = true
-	result.emission = tint
-	result.emission_energy_multiplier = 0.5
-	return result
 
 
 func build_shortcut_signs() -> void:
