@@ -297,9 +297,9 @@ func build_animal(animal: Animal, coat_color: Color) -> void:
 
 
 func build_teddy() -> void:
-	var coat := paint("#925230")
-	var curls := paint("#a86942")
-	var muzzle := paint("#b67b55")
+	var coat := paint("#b78358")
+	var curls := paint("#c8986c")
+	var muzzle := paint("#d5ab86")
 	var ink := paint("#33231f")
 	piece(Vector3(0, -0.06, -0.12), Vector3(0.89, 0.83, 0.85), coat)
 	piece(Vector3(0, 0.19, 0.54), Vector3(0.64, 0.55, 0.52), coat)

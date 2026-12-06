@@ -1,7 +1,7 @@
 extends Node3D
 
 const FUR := preload("res://art/tabby_fur.gdshader")
-const FACE_ALBEDO := preload("res://art/tabby-face-albedo.png")
+const FACE_ALBEDO := preload("res://art/yangyang-face-open.webp")
 
 var sphere: SphereMesh
 

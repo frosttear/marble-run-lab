@@ -778,7 +778,7 @@ func set_starting_grid() -> void:
 	colors.shuffle()
 	colors.push_front(Color("#edf1f7"))
 	colors.push_front(Color("#ef965e"))
-	var introductions := ["大姨家的棕色泰迪", "菜菜家的长毛高地猫", "喜欢蹦蹦跳的兔子", "过弯很稳的小熊",
+	var introductions := ["大姨家的浅褐色泰迪", "菜菜家的长毛高地猫", "喜欢蹦蹦跳的兔子", "过弯很稳的小熊",
 		"爱找近路的狐狸", "跑一路吃一路的熊猫", "最爱钻小缝的小鼠"]
 	var grid := [Vector2(-1.65, 0), Vector2(1.65, 0), Vector2(-2.6, 1.55),
 		Vector2(-1.3, 1.55), Vector2(0, 1.55), Vector2(1.3, 1.55), Vector2(2.6, 1.55)]

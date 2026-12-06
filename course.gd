@@ -54,6 +54,10 @@ var beacon: Node3D
 var bonus_route := Vector3.ZERO
 var market_obstacles: Array[Vector2] = []
 var movers: Array[AnimatableBody3D] = []
+var hanger_balloon: SphereMesh
+var hanger_rope: BoxMesh
+var hanger_rope_material: StandardMaterial3D
+var hanger_colors: Array[StandardMaterial3D] = []
 var elapsed := 0.0
 var deck_material: ShaderMaterial
 var toy_meshes: Dictionary = {}
@@ -655,6 +659,7 @@ func build_pistons(stage: int, phase: float) -> void:
 		var side := -1.0 if i % 2 == 0 else 1.0
 		var x := center_at(z) + side * width_at(z) * 0.62
 		var body := moving_box(Vector3(x, floor_y + 1.64, -z), size, DANGER)
+		add_balloon_hanger(body, size.y * 0.5, i)
 		configure_motion(body, 1.12, 1.8 + stage * 0.13, phase + i * PI, Vector3.UP)
 		strip(z, floor_y + 0.024, size.x + 0.18, size.z + 0.14, DANGER, x)
 
@@ -678,11 +683,10 @@ func build_air_balloons(stage: int) -> void:
 	mesh.rings = 8
 	var collider := SphereShape3D.new()
 	collider.radius = mesh.radius
-	var palette := [make_material(Color("#ee826a"), false), make_material(Color("#eab95f"), false)]
+	var payload := make_material(Color("#526180"), false)
 	for i in placements[stage].size():
 		var spot: Vector2 = placements[stage][i]
 		var floor_y := Garden.height(spot.x) if stage == 0 else (snow_height(spot.x) if snowy else spot.y)
-		var tint: Material = palette[i % palette.size()]
 		var side := -1.0 if i % 2 == 0 else 1.0
 		for offset in [0.0, side * 1.24]:
 			var body := StaticBody3D.new()
@@ -693,11 +697,38 @@ func build_air_balloons(stage: int) -> void:
 			body.add_child(hit)
 			var visual := MeshInstance3D.new()
 			visual.mesh = mesh
-			visual.material_override = tint
+			visual.material_override = payload
 			visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			body.add_child(visual)
-			var knot := box(body, Vector3(0.11, 0.16, 0.11), Color("#f1dec2"), false)
-			knot.position.y = -0.52
+			add_balloon_hanger(body, mesh.radius, i)
+
+
+func add_balloon_hanger(body: Node3D, payload_top: float, color_index: int) -> void:
+	if not hanger_balloon:
+		hanger_balloon = SphereMesh.new()
+		hanger_balloon.radius = 0.45
+		hanger_balloon.height = 1.12
+		hanger_balloon.radial_segments = 16
+		hanger_balloon.rings = 8
+		hanger_rope = BoxMesh.new()
+		hanger_rope.size = Vector3(0.037, 0.66, 0.037)
+		hanger_rope_material = make_material(Color("#654954"), false)
+		for color in [Color("#f05386"), Color("#f3a844")]:
+			var latex := make_material(color, false)
+			latex.roughness = 0.28
+			hanger_colors.append(latex)
+	var rope := MeshInstance3D.new()
+	rope.mesh = hanger_rope
+	rope.position.y = payload_top + 0.32
+	rope.material_override = hanger_rope_material
+	rope.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	body.add_child(rope)
+	var balloon := MeshInstance3D.new()
+	balloon.mesh = hanger_balloon
+	balloon.position.y = payload_top + 1.18
+	balloon.material_override = hanger_colors[color_index % hanger_colors.size()]
+	balloon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	body.add_child(balloon)
 
 
 func build_bonus_route(stage: int) -> void:

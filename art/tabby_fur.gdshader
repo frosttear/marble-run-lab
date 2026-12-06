@@ -25,9 +25,9 @@ void fragment() {
 
 	if (face) {
 		vec2 face_uv = vec2(0.5 + p.x * 0.50, 0.50 - p.y * 0.48);
-		vec3 photo = texture(face_albedo, face_uv).rgb;
-		float mask = smoothstep(0.24, 0.63, p.z);
-		fur = mix(fur, photo, mask);
+		vec4 face_color = texture(face_albedo, face_uv);
+		float mask = smoothstep(0.24, 0.63, p.z) * face_color.a;
+		fur = mix(fur, face_color.rgb, mask);
 	}
 
 	ALBEDO = fur;
