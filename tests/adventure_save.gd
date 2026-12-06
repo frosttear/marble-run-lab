@@ -28,6 +28,7 @@ func check_adventure() -> void:
 	game.begin_adventure_stage()
 	game.active = false
 	game.stage_time = 90
+	game.stage_actions = Vector3i(5, 8, 3)
 	game.finish_stage()
 	game.resume_adventure()
 	if not game.upgrade_pending or game.stage != 0 or game.splits.size() != 1:
@@ -36,6 +37,10 @@ func check_adventure() -> void:
 	game.pick_upgrade(1)
 	game.start_trial()
 	game.resume_adventure()
+	if game.stage != 0 or game.reward_remaining != 0 or game.last_upgrade != 1 or game.stage_actions != Vector3i(5, 8, 3):
+		fail("the finished summary and upgrade should survive until continuing")
+		return
+	game.advance_adventure()
 	if game.stage != 1 or game.upgrades[1] != 1 or not game.adventure_intro or game.opponents.size() != 1:
 		fail("the next stage did not preserve the selected perk or rival")
 		return

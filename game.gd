@@ -20,6 +20,14 @@ const ADVENTURE_STORIES := [
 	"驿站门口的灯亮了，羊羊在门边歇了歇。\n雪地上有一串小脚印，朝着海边去了。",
 	"灯塔亮起来时，羊羊在石阶边找到了铃铛。\n海风渐渐小了，羊羊沿着熟悉的小路回家。",
 ]
+const ADVENTURE_TRANSITIONS := [
+	"积木拱门后响起一声叮当。羊羊顺着花盆边的脚印，来到弹弹工坊门口。",
+	"铃铛被最后一块弹板弹上了高坡，在彩虹的另一头闪了一下。羊羊抬脚追了上去。",
+	"羊羊跑到彩虹尽头，听见叮当声混进了水声里。坡下有一座小木桥。",
+	"过了木桥，仔仔朝山坡上的彩棚叫了一声。羊羊顺着石阶爬向屋顶集市。",
+	"摊主正在收彩棚，说铃铛滚进了雪里。羊羊回头向仔仔道别，朝亮着灯的驿站跑去。",
+	"羊羊在驿站暖了暖爪子。出门时，雪地上有一串新脚印，海边的灯塔刚刚亮起来。",
+]
 const ADVENTURE_LIMITS := [115.0, 0.0, 100.0, 105.0, 0.0, 105.0, 100.0]
 const FINAL_STAGE := 6
 const GARDEN_RECORD := "user://garden_spring_time_trial.cfg"
@@ -41,6 +49,8 @@ const RACE_SOUNDS := {
 	&"bump": preload("res://art/sfx/bump.wav"),
 	&"boost": preload("res://art/sfx/boost.wav"),
 	&"snack": preload("res://art/sfx/snack.wav"),
+	&"victory": preload("res://art/sfx/victory.wav"),
+	&"upgrade": preload("res://art/sfx/upgrade.wav"),
 }
 const RACE_MUSIC := preload("res://art/sfx/race-loop.ogg")
 
@@ -53,6 +63,12 @@ var adventure_failed := false
 var upgrade_pending := false
 var reward_remaining := 0
 var reward_strength := 1
+var last_upgrade := -1
+var stage_actions := Vector3i.ZERO
+var brake_held := false
+var story_result_open := false
+var music_enabled := true
+var effects_enabled := true
 var branch_entered := false
 var branch_cleared := false
 var bonus_label: Label
@@ -175,6 +191,8 @@ func _ready() -> void:
 	var display := ConfigFile.new()
 	if display.load(DISPLAY_SETTINGS) == OK:
 		quality_preference = clampi(int(display.get_value("display", "economy", -1)), -1, 1)
+		music_enabled = bool(display.get_value("audio", "music", true))
+		effects_enabled = bool(display.get_value("audio", "effects", true))
 	create_hud()
 	var seed_override := false
 	for arg in OS.get_cmdline_user_args():
@@ -197,6 +215,11 @@ func bind(action: StringName, keys: Array) -> void:
 
 
 func load_stage() -> void:
+	story_result_open = false
+	brake_held = false
+	if not upgrade_pending:
+		stage_actions = Vector3i.ZERO
+		last_upgrade = -1
 	main_menu_open = false
 	menu_art.hide()
 	menu_title.hide()
@@ -374,7 +397,11 @@ func _physics_process(delta: float) -> void:
 	if course.garden and sector_times.size() < Course.Garden.SPLITS.size():
 		if distance >= Course.Garden.SPLITS[sector_times.size()]:
 			sector_times.append(stage_time)
-	if Input.is_action_pressed("brake") or touch.braking:
+	var braking := Input.is_action_pressed("brake") or touch.braking
+	if braking and not brake_held and planar.length_squared() > 0.25:
+		stage_actions.z += 1
+	brake_held = braking
+	if braking:
 		var brake_strength := 4.0 + upgrades[1] * 1.7
 		ball.apply_central_force((-planar * brake_strength * grip).limit_length(44.0))
 	elif drive.length_squared() > 0 and planar.dot(drive.normalized()) < cap:
@@ -423,6 +450,7 @@ func manual_jump_speed() -> float:
 
 
 func launch(up_speed: float, forward_impulse: Vector3) -> void:
+	stage_actions.x += 1
 	var lift := maxf(0.0, up_speed - ball.linear_velocity.y)
 	ball.apply_central_impulse(Vector3.UP * lift + forward_impulse)
 	jump_pending = 0.0
@@ -470,10 +498,11 @@ func _process(delta: float) -> void:
 	update_render_budget()
 	var racing_view := active and not game_paused and not overlay.visible
 	if DisplayServer.get_name() != "headless":
-		if racing_view and not music_player.playing:
+		var play_music := racing_view and music_enabled
+		if play_music and not music_player.playing:
 			music_player.play()
-		if music_player.playing and music_player.stream_paused == racing_view:
-			music_player.stream_paused = not racing_view
+		if music_player.playing and music_player.stream_paused == play_music:
+			music_player.stream_paused = not play_music
 	hud_card.visible = racing_view
 	pause_button.visible = racing_view
 	footer.visible = racing_view and show_shortcuts
@@ -588,11 +617,12 @@ func on_player_contact(body: Node) -> void:
 		var speed := Vector2(previous_velocity.x, previous_velocity.z).length()
 		if speed >= 1.8:
 			impact_sound_cooldown = 0.22
+			stage_actions.y += 1
 			play_sound(&"bump", -8.0 + linear_to_db(clampf(speed / 10.0, 0.3, 1.0)))
 
 
 func play_sound(cue: StringName, volume_db := -9.0) -> void:
-	if DisplayServer.get_name() == "headless":
+	if not effects_enabled or DisplayServer.get_name() == "headless":
 		return
 	var player := sound_players[cue]
 	player.volume_db = volume_db
@@ -680,11 +710,13 @@ func finish_stage() -> void:
 		if not qualified:
 			adventure_failed = true
 			var result := "本关第 %d 名" % player_place if adventure_is_race() else "本关用时 " + time_text(stage_time)
-			show_panel("再试一次", result + "\n" + adventure_target())
+			show_story_result("再试一次", result + "\n" + adventure_target())
 			add_choice("重跑本关  ·  R", retry_adventure_stage)
 			add_choice("单图计时  ·  T", open_trial_picker)
 			return
 	splits.append(stage_time)
+	if is_adventure():
+		play_sound(&"victory")
 	print("GLASSLINE clear stage=%d seed=%d time=%.2f total=%.2f" % [stage + 1, run_seed, stage_time, completed_time()])
 	if racing:
 		finish_race()
@@ -702,36 +734,89 @@ func finish_stage() -> void:
 
 
 func show_upgrade_picker() -> void:
-	var detail := "选一个强化，继续下一关。"
-	if reward_remaining > 1 or reward_strength > 1:
-		detail = "奖励路线完成！还可选 %d 次，每次升 %d 级。" % [reward_remaining, reward_strength]
-	show_panel("本关用时  " + time_text(splits[-1]), detail)
-	for index in UPGRADES.size():
-		add_choice("%s  /  %s  ·  %d" % [UPGRADES[index], PERKS[index], index + 1], pick_upgrade.bind(index))
+	var reward := "还可强化 %d 次" % reward_remaining if reward_remaining > 0 else "可以进入下一关"
+	show_story_result(Course.TITLES[stage] + " · 过关", ADVENTURE_TRANSITIONS[stage] + "\n\n" + reward)
+	if last_upgrade >= 0:
+		var feedback := label(choices, "已强化 · %s %d 级" % [UPGRADES[last_upgrade], upgrades[last_upgrade]],
+			32 if get_viewport().get_visible_rect().size.y > get_viewport().get_visible_rect().size.x else 22, Color("#ffdb83"))
+		feedback.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	if reward_remaining > 0:
+		var options := HBoxContainer.new()
+		choices.add_child(options)
+		for index in UPGRADES.size():
+			var button := add_choice("%s\n%s" % [UPGRADES[index], PERKS[index]], pick_upgrade.bind(index), options)
+			button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	add_choice("进入下一关 · " + Course.TITLES[stage + 1], advance_adventure).disabled = reward_remaining > 0
+	add_choice("主菜单", show_main_menu)
+
+
+func show_story_result(heading: String, detail: String) -> void:
+	show_panel(heading, detail)
+	story_result_open = true
+	race_result_backdrop.color = Course.HORIZON[stage].darkened(0.82)
+	var path := "res://art/adventure-results/%02d.webp" % (stage + 1)
+	# A missing optional illustration leaves the stage palette and summary visible.
+	if ResourceLoader.exists(path):
+		race_result_art.texture = load(path) as Texture2D
+	race_result_ambient.texture = race_result_art.texture
+	race_result_backdrop.show()
+	result_panel.add_theme_stylebox_override("panel", panel_style(Color("#17263af5"), 20, 18))
+	for heading_label: Label in choices.get_children():
+		heading_label.add_theme_color_override("font_color", Color("#f8f1ec"))
+		heading_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 24)
+	grid.add_theme_constant_override("v_separation", 8)
+	choices.add_child(grid)
+	var portrait := get_viewport().get_visible_rect().size.y > get_viewport().get_visible_rect().size.x
+	var summary := ["本关用时  " + time_text(stage_time), "跳跃次数  %d" % stage_actions.x,
+		"碰撞次数  %d" % stage_actions.y, "刹车次数  %d" % stage_actions.z]
+	for item in summary:
+		label(grid, item, 32 if portrait else 22, Color("#e3effa")).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	resize_story_result(get_viewport().get_visible_rect().size)
+
+
+func resize_story_result(dimensions: Vector2) -> void:
+	var portrait := dimensions.y > dimensions.x
+	var art_height := minf(dimensions.x * 0.57, maxf(0.0, dimensions.y - 1180.0)) if portrait else 0.0
+	race_result_ambient.visible = not portrait
+	race_result_art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED if portrait else TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	race_result_art.offset_left = 0.0 if portrait else dimensions.x * 0.56
+	race_result_art.offset_right = 0.0 if portrait else -20.0
+	race_result_art.offset_bottom = art_height - dimensions.y if portrait else 0.0
+	overlay.offset_top = art_height
+	overlay.offset_right = 0.0 if portrait else -dimensions.x * 0.43
+	result_panel.custom_minimum_size.x = dimensions.x * (0.90 if portrait else 0.52)
 
 
 func show_homecoming() -> void:
-	show_panel("羊羊回家了", "推开家门，窗边还留着一小块阳光。\n羊羊把铃铛放在窗台，蜷进熟悉的软垫。\n往后的日子，晒晒太阳，等饭，听雨。")
+	show_story_result("羊羊回家了", "推开家门，窗边还留着一小块阳光。\n羊羊把铃铛放在窗台，蜷进熟悉的软垫。\n往后的日子，晒晒太阳，等饭，听雨。")
 	var viewport_size := get_viewport().get_visible_rect().size
 	var detail_size := 32 if viewport_size.y > viewport_size.x else 22
-	label(choices, "总用时  " + time_text(completed_time()), detail_size)
+	label(choices, "总用时  " + time_text(completed_time()), detail_size, Color("#e3effa"))
 	var split_labels := PackedStringArray()
 	for split in splits:
 		split_labels.append(time_text(split))
 	for offset in range(0, split_labels.size(), 4):
-		label(choices, "分段用时  " + " / ".join(split_labels.slice(offset, offset + 4)), detail_size)
+		label(choices, "分段用时  " + " / ".join(split_labels.slice(offset, offset + 4)), detail_size, Color("#e3effa"))
 	add_choice("新开一局  ·  N", new_run.bind(true))
 	add_choice("再跑一次  ·  R", new_run.bind(false))
 
 
 func pick_upgrade(index: int) -> void:
-	if not is_adventure() or not upgrade_pending or race_picker or main_menu_open or stage >= FINAL_STAGE or index < 0 or index >= upgrades.size():
+	if not is_adventure() or not upgrade_pending or reward_remaining <= 0 or race_picker or main_menu_open or stage >= FINAL_STAGE or index < 0 or index >= upgrades.size():
 		return
 	upgrades[index] += reward_strength
+	last_upgrade = index
 	reward_remaining -= 1
-	if reward_remaining > 0:
-		save_adventure()
-		show_upgrade_picker()
+	save_adventure()
+	show_upgrade_picker()
+	play_sound(&"upgrade")
+
+
+func advance_adventure() -> void:
+	if not is_adventure() or not upgrade_pending or reward_remaining != 0 or not story_result_open:
 		return
 	stage += 1
 	upgrade_pending = false
@@ -800,6 +885,8 @@ func save_adventure() -> void:
 	save.set_value("adventure", "pending", upgrade_pending)
 	save.set_value("adventure", "reward_remaining", reward_remaining)
 	save.set_value("adventure", "reward_strength", reward_strength)
+	save.set_value("adventure", "stage_actions", stage_actions)
+	save.set_value("adventure", "last_upgrade", last_upgrade)
 	if save.save(ADVENTURE_SAVE) != OK:
 		push_warning("Could not save adventure progress")
 
@@ -830,7 +917,10 @@ func read_adventure() -> void:
 	run_seed = int(save.get_value("adventure", "seed", GARDEN_TRIAL_SEED))
 	upgrade_pending = pending
 	reward_strength = clampi(int(save.get_value("adventure", "reward_strength", 1)), 1, 2) if pending else 1
-	reward_remaining = clampi(int(save.get_value("adventure", "reward_remaining", 1)), 1, 2) if pending else 0
+	reward_remaining = clampi(int(save.get_value("adventure", "reward_remaining", 1)), 0, 2) if pending else 0
+	var recorded: Variant = save.get_value("adventure", "stage_actions", Vector3i.ZERO)
+	stage_actions = recorded if pending and recorded is Vector3i else Vector3i.ZERO
+	last_upgrade = clampi(int(save.get_value("adventure", "last_upgrade", -1)), -1, UPGRADES.size() - 1) if pending else -1
 	splits.assign(times)
 	upgrades.assign(perks)
 	snack_count = clampi(int(save.get_value("adventure", "snacks", 0)), 0, 10)
@@ -1253,6 +1343,7 @@ func show_main_menu() -> void:
 	add_choice("新开探险  ·  N", new_run.bind(true), actions)
 	add_choice("动物竞速  ·  C", open_race_picker, actions)
 	add_choice("单图计时  ·  T", open_trial_picker, actions)
+	add_choice("设置", show_audio_settings.bind(false), actions).add_theme_font_override("font", INTERFACE_FONT)
 
 
 func toggle_pause() -> void:
@@ -1278,9 +1369,14 @@ func toggle_pause() -> void:
 			paused_velocities[racer] = [racer.linear_velocity, racer.angular_velocity]
 			racer.freeze = true
 	touch.prepare(false)
+	show_pause_menu()
+
+
+func show_pause_menu() -> void:
 	show_panel("已暂停 · " + Course.TITLES[stage], Course.HINTS[stage])
 	add_choice("继续  ·  Esc", toggle_pause)
 	quality_button = add_choice(quality_caption(), toggle_graphics_quality)
+	add_choice("设置", show_audio_settings.bind(true)).add_theme_font_override("font", INTERFACE_FONT)
 	add_choice("主菜单", show_main_menu)
 
 
@@ -1328,11 +1424,41 @@ func economy_enabled() -> bool:
 	return touch.touch_device if quality_preference < 0 else quality_preference == 1
 
 
-func toggle_graphics_quality() -> void:
-	quality_preference = int(not economy_enabled())
+func show_audio_settings(from_pause: bool) -> void:
+	main_menu_open = false
+	menu_art.hide()
+	menu_title.hide()
+	show_panel("设置", "")
+	add_choice("音乐：%s" % ("开" if music_enabled else "关"), toggle_audio.bind(true, from_pause))
+	add_choice("音效：%s" % ("开" if effects_enabled else "关"), toggle_audio.bind(false, from_pause))
+	add_choice("返回", show_pause_menu if from_pause else show_main_menu)
+	for control: Control in choices.get_children():
+		control.add_theme_font_override("font", INTERFACE_FONT)
+
+
+func toggle_audio(music: bool, from_pause: bool) -> void:
+	if music:
+		music_enabled = not music_enabled
+	else:
+		effects_enabled = not effects_enabled
+		if not effects_enabled:
+			for player in sound_players.values():
+				player.stop()
+	save_settings()
+	show_audio_settings(from_pause)
+
+
+func save_settings() -> void:
 	var display := ConfigFile.new()
 	display.set_value("display", "economy", quality_preference)
+	display.set_value("audio", "music", music_enabled)
+	display.set_value("audio", "effects", effects_enabled)
 	display.save(DISPLAY_SETTINGS)
+
+
+func toggle_graphics_quality() -> void:
+	quality_preference = int(not economy_enabled())
+	save_settings()
 	update_render_budget()
 
 
@@ -1538,6 +1664,8 @@ func resize_hud() -> void:
 	pause_button.add_theme_font_size_override("font_size", 34 if portrait else 21)
 	if is_instance_valid(race_standings):
 		resize_race_results(dimensions)
+	elif story_result_open:
+		resize_story_result(dimensions)
 	else:
 		result_panel.custom_minimum_size.x = 880 if portrait else 470
 
@@ -1564,6 +1692,7 @@ func panel_style(color: Color, radius: int, padding: float) -> StyleBoxFlat:
 
 
 func show_panel(heading: String, detail: String) -> void:
+	story_result_open = false
 	race_standings = null
 	race_result_backdrop.hide()
 	race_result_art.texture = null

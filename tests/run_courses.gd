@@ -97,7 +97,10 @@ func step() -> void:
 				print("SMOKE PASS: all finish sensors reached and ending shown")
 				quit()
 			else:
-				game.pick_upgrade.call_deferred(1)
+				if game.reward_remaining > 0:
+					game.pick_upgrade.call_deferred(1)
+				else:
+					game.advance_adventure.call_deferred()
 		return
 	var ball_pos: Vector3 = game.ball.position
 	var velocity: Vector3 = game.ball.linear_velocity

@@ -13,6 +13,18 @@ func check_features() -> void:
 	if not game.main_menu_open or not game.menu_art.visible or not game.menu_art.texture or not game.menu_title.visible:
 		fail("the main menu needs its illustrated backdrop")
 		return
+	game.show_audio_settings(false)
+	game.toggle_audio(true, false)
+	game.toggle_audio(false, false)
+	var settings := ConfigFile.new()
+	if settings.load(game.DISPLAY_SETTINGS) != OK or settings.get_value("audio", "music") or settings.get_value("audio", "effects"):
+		fail("music and effects switches must persist independently")
+		return
+	game.toggle_audio(false, false)
+	if game.music_enabled or not game.effects_enabled:
+		fail("turning effects on should leave music disabled")
+		return
+	game.show_main_menu()
 	game.resume_adventure()
 	game.begin_adventure_stage()
 	while game.grid_time > 0.0:
@@ -70,6 +82,7 @@ func check_features() -> void:
 		fail("unfinished reward must survive saving and returning")
 		return
 	game.pick_upgrade(2)
+	game.advance_adventure()
 	game.update_bonus_label()
 	if game.stage != 1 or game.upgrades != [1, 0, 1] or not game.bonus_label.text.contains("轻盈起跳 1 级") or game.branch_banner.visible:
 		fail("chosen ranks must carry into the next stage and appear in the HUD")
