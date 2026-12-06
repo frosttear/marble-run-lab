@@ -97,6 +97,8 @@ godot --headless --path . --fixed-fps 120 --script tests/menu_and_rewards.gd
 mkdir -p build/web
 godot --headless --path . --editor --import --quit
 godot --headless --path . --export-release Web build/web/index.html
+mkdir -p build/web/loading-art
+cp web/loading-art/*.webp build/web/loading-art/
 python3 -m http.server 8000 --directory build/web
 ```
 

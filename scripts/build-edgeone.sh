@@ -40,6 +40,8 @@ test -s "$scratch/index.pck"
 wasm_hash=$(sha256sum "$scratch/index.wasm" | cut -d ' ' -f 1)
 wasm_asset="engine/$wasm_hash.wasm.bin"
 mkdir -p "$scratch/engine" "$output/engine"
+mkdir -p "$output/loading-art"
+cp web/loading-art/*.webp "$output/loading-art/"
 gzip -9nc "$scratch/index.wasm" > "$scratch/$wasm_asset"
 if [[ "$browser_cache" == false ]]; then
   rm "$scratch/index.wasm"

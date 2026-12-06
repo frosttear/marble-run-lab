@@ -7,33 +7,133 @@
   $GODOT_HEAD_INCLUDE
   <style>
     html,body { width:100%; height:100%; margin:0; overflow:hidden; touch-action:none; overscroll-behavior:none }
-    body { background:#eae0d5; color:#3d3948; font-family:system-ui,sans-serif }
+    body { background:#162a3c; color:#fff8ec; font-family:system-ui,sans-serif }
     canvas { display:block; outline:none }
-    #loading { position:fixed; inset:0; display:grid; align-content:center; justify-items:center; gap:1rem;
-      padding:2rem; background:#eee5db; text-align:center }
+    #loading { position:fixed; inset:0; isolation:isolate; display:flex; flex-direction:column;
+      justify-content:flex-end; align-items:flex-start; box-sizing:border-box;
+      padding:max(1.25rem,env(safe-area-inset-top)) max(clamp(1.25rem,6vw,6rem),env(safe-area-inset-right))
+        max(clamp(1.25rem,6vh,4rem),env(safe-area-inset-bottom)) max(clamp(1.25rem,6vw,6rem),env(safe-area-inset-left));
+      background:radial-gradient(ellipse at 73% 26%,#b17d74,#395c71 57%,#172a40 90%) }
     #loading[hidden] { display:none }
-    h1 { margin:0; font-size:clamp(1.8rem,6vw,3.2rem) }
-    progress { width:min(65vw,18rem); accent-color:#9a83bb }
+    .scene,.shade { position:absolute; inset:0; width:100%; height:100%; pointer-events:none }
+    .scene { z-index:-2; object-fit:cover; object-position:65% 42%; opacity:0; transition:opacity 750ms ease }
+    .scene.current { opacity:1 }
+    .shade { z-index:-1; background:linear-gradient(90deg,#15253beb 0%,#182b3b70 48%,transparent 85%),
+      linear-gradient(0deg,#102235ed 0%,transparent 70%) }
+    .loading-card { box-sizing:border-box; width:min(100%,33rem); padding:clamp(1.1rem,3vw,2rem);
+      border-radius:1.4rem; background:#132639d9; border:1px solid #e8f0ff40; box-shadow:0 12px 36px #08203966 }
+    h1 { margin:0 0 1rem; color:#ffe5a8; font-size:clamp(1.9rem,6vw,3.4rem); line-height:1.1 }
+    .scene-name { margin:0 0 .45rem; color:#e7d1fc; font-size:.9rem; min-height:1.3em }
+    .status-row { display:flex; align-items:center; justify-content:space-between; gap:.75rem; line-height:1.5 }
+    #percent { color:#ffe5a8; font-variant-numeric:tabular-nums }
+    progress { display:block; width:100%; height:.6rem; margin-top:.65rem; accent-color:#f8c775 }
+    progress[hidden] { display:none }
+    #tip { min-height:3em; margin:1rem 0 0; line-height:1.55; color:#dce8f8; font-size:.95rem }
+    #retry { margin-top:.65rem; padding:.55rem 1rem; border:none; border-radius:.6rem;
+      font:inherit; font-weight:650; color:#2b2530; background:#ffe5a8; cursor:pointer }
+    @media (orientation:portrait) {
+      .shade { background:linear-gradient(0deg,#102235 0%,#15293c8c 46%,transparent 76%) }
+      .scene { object-position:66% 36% }
+    }
+    @media (max-height:480px) {
+      #loading { padding-bottom:max(.8rem,env(safe-area-inset-bottom)) }
+      .loading-card { padding:.85rem 1.1rem }
+      h1 { font-size:1.8rem; margin-bottom:.5rem }
+      #tip { min-height:0; margin-top:.5rem }
+    }
+    @media (prefers-reduced-motion:reduce) { .scene { transition:none } }
   </style>
 </head>
 <body>
   <canvas id="canvas">当前浏览器无法显示游戏画面。</canvas>
-  <noscript>请开启浏览器脚本支持后重新打开游戏。</noscript>
-  <div id="loading" role="status">
-    <h1>$GODOT_PROJECT_NAME</h1>
-    <div id="status">正在加载游戏…</div>
-    <progress id="progress" aria-label="加载进度"></progress>
+  <div id="loading">
+    <img class="scene" alt="" decoding="async" fetchpriority="low">
+    <img class="scene" alt="" decoding="async" fetchpriority="low">
+    <div class="shade"></div>
+    <main class="loading-card">
+      <p class="scene-name" id="scene-name"></p>
+      <h1>$GODOT_PROJECT_NAME</h1>
+      <div class="status-row">
+        <span id="status" role="status">正在加载游戏…</span>
+        <span id="percent" aria-hidden="true"></span>
+      </div>
+      <progress id="progress" aria-label="加载进度"></progress>
+      <p id="tip">小贴士 · 零食最多计入 10 个，集满可加速 10%。</p>
+      <button id="retry" type="button" hidden>刷新重试</button>
+      <noscript>请开启浏览器脚本支持后重新打开游戏。</noscript>
+    </main>
   </div>
-  <script src="$GODOT_URL"></script>
   <script>
     const loading = document.getElementById("loading");
     const statusText = document.getElementById("status");
     const progress = document.getElementById("progress");
+    const percent = document.getElementById("percent");
+    const tip = document.getElementById("tip");
+    const sceneName = document.getElementById("scene-name");
+    const retry = document.getElementById("retry");
+    const layers = [...loading.querySelectorAll(".scene")];
+    const scenes = [
+      ["garden", "积木花园"],
+      ["rainbow", "彩虹坡道"],
+      ["snow", "雪坡驿站"],
+      ["lighthouse", "潮汐灯塔"]
+    ];
+    const tips = [
+      "零食最多计入 10 个，集满可加速 10%。",
+      "看到紫色标线时留意支路。探险模式跑通奖励路线，过关可多选一次强化。",
+      "青色弹板会自动弹起，适合越过前方的低栏。",
+      "冰面转向容易打滑，入弯前先松开加速，再轻踩刹车。",
+      "气球吊起的障碍可以从下方滚过。起跳前记得看一眼头顶。",
+      "橙色横线提示即将入弯。提前减速，出弯后再加速。"
+    ];
+    let frame = 0;
+    let front = -1;
+    let pending = false;
+    let stopped = false;
+    const saveData = navigator.connection?.saveData === true;
 
+    function showScene(index) {
+      if (stopped || pending) return;
+      const next = front === 0 ? 1 : 0;
+      const layer = layers[next];
+      const [file, name] = scenes[index];
+      pending = true;
+      layer.onload = () => {
+        pending = false;
+        if (stopped) return;
+        layer.classList.add("current");
+        if (front >= 0) layers[front].classList.remove("current");
+        front = next;
+        sceneName.textContent = name;
+      };
+      layer.onerror = () => { pending = false; };
+      layer.src = "loading-art/" + file + ".webp";
+    }
+
+    showScene(0);
+    const rotation = setInterval(() => {
+      if (document.hidden) return;
+      frame += 1;
+      tip.textContent = "小贴士 · " + tips[frame % tips.length];
+      if (!saveData) showScene(frame % scenes.length);
+    }, 5500);
+
+    function stopRotation() {
+      stopped = true;
+      clearInterval(rotation);
+    }
+
+    retry.addEventListener("click", () => location.reload());
+  </script>
+  <script src="$GODOT_URL"></script>
+  <script>
     function fail(message, error) {
       if (error) console.error(error);
+      stopRotation();
       statusText.textContent = message;
       progress.hidden = true;
+      percent.textContent = "";
+      retry.hidden = false;
     }
 
     if (typeof Engine === "undefined") {
@@ -48,9 +148,12 @@
           if (total > 0) {
             progress.max = total;
             progress.value = current;
+            percent.textContent = Math.min(100, Math.floor(current / total * 100)) + "%";
+            if (current >= total) statusText.textContent = "正在启动游戏…";
           }
         }
       }).then(() => {
+        stopRotation();
         loading.hidden = true;
       }).catch(error => fail("游戏加载失败，请刷新后重试。", error));
     }
