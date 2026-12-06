@@ -802,14 +802,20 @@ func show_story_result(heading: String, detail: String, cleared := false) -> voi
 		var grade := adventure_grade_index(stage, stage_time)
 		var color: Color = ADVENTURE_GRADE_COLORS[grade]
 		var badge := PanelContainer.new()
-		var trim := panel_style(Color("#293c56"), 18, 2)
+		var trim := panel_style(color, 18, 4)
 		trim.set_border_width_all(2)
-		trim.border_color = color.darkened(0.3)
+		trim.border_color = color.lightened(0.6)
 		badge.add_theme_stylebox_override("panel", trim)
 		summary_row.add_child(badge)
-		var letter := label(badge, ADVENTURE_GRADES[grade], 65, color)
+		var rating := VBoxContainer.new()
+		rating.add_theme_constant_override("separation", 0)
+		badge.add_child(rating)
+		var caption := label(rating, "过关评价", 19, Color("#3c3352"))
+		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		var letter := label(rating, ADVENTURE_GRADES[grade], 65, Color("#20263e"))
 		letter.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		letter.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		letter.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	refresh_story_layout.call_deferred()
 
 
@@ -829,7 +835,9 @@ func resize_story_result(dimensions: Vector2) -> void:
 	if summary_row.get_child_count() > 1:
 		var badge: PanelContainer = summary_row.get_child(1)
 		badge.custom_minimum_size.x = 190 if portrait else 114
-		badge.get_child(0).add_theme_font_size_override("font_size", 108 if portrait else 68)
+		var rating: VBoxContainer = badge.get_child(0)
+		rating.get_child(0).add_theme_font_size_override("font_size", 29 if portrait else 17)
+		rating.get_child(1).add_theme_font_size_override("font_size", 116 if portrait else 72)
 	result_panel.custom_minimum_size.x = dimensions.x * (0.90 if portrait else 0.53)
 	var panel_height := result_panel.get_combined_minimum_size().y
 	var art_height := minf(dimensions.x * 0.72, maxf(0.0, dimensions.y - panel_height - 26.0)) if portrait else 0.0

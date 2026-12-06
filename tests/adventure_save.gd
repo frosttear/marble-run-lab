@@ -40,7 +40,11 @@ func check_adventure() -> void:
 			fail("cleared-stage times should cover all four grade bands")
 			return
 	var summary: HBoxContainer = game.choices.get_child(2)
-	if summary.get_child_count() != 2 or summary.get_child(1).get_child(0).text != "A":
+	if summary.get_child_count() != 2:
+		fail("the restored victory summary should show its grade after the statistics")
+		return
+	var rating: VBoxContainer = summary.get_child(1).get_child(0)
+	if rating.get_child(0).text != "过关评价" or rating.get_child(1).text != "A":
 		fail("the restored victory summary should show its grade after the statistics")
 		return
 	game.pick_upgrade(1)
