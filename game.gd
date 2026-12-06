@@ -1,6 +1,7 @@
 extends Node3D
 
 const Course := preload("res://course.gd")
+const CollectionScroll := preload("res://collection_scroll.gd")
 const Achievements := preload("res://achievements.gd")
 const TouchControls := preload("res://touch_controls.gd")
 const RaceOpponent := preload("res://race_opponent.gd")
@@ -8,7 +9,7 @@ const RaceMinimap := preload("res://race_minimap.gd")
 const CatModel := preload("res://cat_model.gd")
 const UI_FONT := preload("res://art/PlaygroundSansSC.otf")
 const INTERFACE_FONT := preload("res://art/PlaygroundSansSC-Regular.otf")
-const MENU_FONT := preload("res://art/ZCOOLKuaiLe-Menu.ttf")
+const MENU_FONT := preload("res://art/menu_font.tres")
 const MenuLogo := preload("res://menu_logo.gd")
 const MENU_LANDSCAPE := preload("res://art/menu-cover.webp")
 const MENU_PORTRAIT := preload("res://art/menu-cover-portrait.webp")
@@ -1296,6 +1297,7 @@ func add_lineup_entry(lineup: GridContainer, roles: ButtonGroup, slot: int, race
 	border.add_child(swatch)
 	var button := Button.new()
 	button.text = racer_name
+	button.add_theme_font_override("font", MENU_FONT)
 	# Portrait centers in the shared garden illustration, measured on a 640 × 360 preview.
 	var centers := [Vector2(513, 139), Vector2(558, 94), Vector2(413, 103), Vector2(225, 140),
 		Vector2(293, 74), Vector2(73, 130), Vector2(151, 94), Vector2(290, 165)]
@@ -1448,8 +1450,8 @@ func show_main_menu() -> void:
 	add_choice("新开探险  ·  N", new_run.bind(true), actions)
 	add_choice("动物竞速  ·  C", open_race_picker, actions)
 	add_choice("单图计时  ·  T", open_trial_picker, actions)
-	add_choice("设置", show_audio_settings.bind(false), actions).add_theme_font_override("font", INTERFACE_FONT)
-	add_choice("成就与图鉴", show_collection.bind(false), actions).add_theme_font_override("font", INTERFACE_FONT)
+	add_choice("设置", show_audio_settings.bind(false), actions)
+	add_choice("成就与图鉴", show_collection.bind(false), actions)
 
 
 func record_adventure_achievements() -> void:
@@ -1478,11 +1480,14 @@ func show_collection(gallery: bool) -> void:
 	menu_title.hide()
 	show_panel("图鉴" if gallery else "成就", "")
 	var portrait := get_viewport().get_visible_rect().size.y > get_viewport().get_visible_rect().size.x
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(850 if portrait else 520, 940 if portrait else 360)
+	var scroll: ScrollContainer = ScrollContainer.new() if gallery else CollectionScroll.new()
+	scroll.name = "CollectionScroll"
+	resize_collection_scroll(scroll, get_viewport().get_visible_rect().size)
+	scroll.scroll_deadzone = 8
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	choices.add_child(scroll)
 	var list := VBoxContainer.new()
+	list.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	list.add_theme_constant_override("separation", 10)
 	scroll.add_child(list)
@@ -1492,6 +1497,7 @@ func show_collection(gallery: bool) -> void:
 			var id: String = entry[1]
 			var button := add_choice(title if id.is_empty() or achievements.has(id) else "未解锁 · " + title,
 				show_gallery_photo.bind(title, entry[2]), list)
+			button.mouse_filter = Control.MOUSE_FILTER_PASS
 			button.disabled = id.is_empty() or not achievements.has(id)
 			if not button.disabled:
 				button.icon = load(entry[2]) as Texture2D
@@ -1504,13 +1510,18 @@ func show_collection(gallery: bool) -> void:
 			var entry: Array = Achievements.ENTRIES[id]
 			var unlocked: bool = achievements.has(id)
 			var row := PanelContainer.new()
+			row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			row.add_theme_stylebox_override("panel", panel_style(Color("#e9dfd4"), 9, 8))
 			list.add_child(row)
 			var copy := VBoxContainer.new()
+			copy.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			row.add_child(copy)
 			var heading := HBoxContainer.new()
+			heading.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			copy.add_child(heading)
-			label(heading, entry[0], 46 if portrait else 30).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			var achievement_name := label(heading, entry[0], 46 if portrait else 30)
+			achievement_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			achievement_name.add_theme_font_override("font", MENU_FONT)
 			var status := label(heading, "已解锁" if unlocked else "未解锁", 35 if portrait else 23,
 				Color("#18583d") if unlocked else Color("#683947"))
 			status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -1520,6 +1531,12 @@ func show_collection(gallery: bool) -> void:
 	choices.add_child(tabs)
 	add_choice("成就" if gallery else "图鉴", show_collection.bind(not gallery), tabs).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	add_choice("主菜单", show_main_menu, tabs).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+
+func resize_collection_scroll(scroll: ScrollContainer, dimensions: Vector2) -> void:
+	var portrait := dimensions.y > dimensions.x
+	var height := minf(940, dimensions.y * 0.58) if portrait else minf(360, dimensions.y * 0.52)
+	scroll.custom_minimum_size = Vector2(826 if portrait else 520, height)
 
 
 func show_gallery_photo(photo_name: String, path: String) -> void:
@@ -1573,7 +1590,7 @@ func show_pause_menu() -> void:
 	show_panel("已暂停 · " + Course.TITLES[stage], Course.HINTS[stage])
 	add_choice("继续  ·  Esc", toggle_pause)
 	quality_button = add_choice(quality_caption(), toggle_graphics_quality)
-	add_choice("设置", show_audio_settings.bind(true)).add_theme_font_override("font", INTERFACE_FONT)
+	add_choice("设置", show_audio_settings.bind(true))
 	add_choice("主菜单", show_main_menu)
 
 
@@ -1629,8 +1646,6 @@ func show_audio_settings(from_pause: bool) -> void:
 	add_choice("音乐：%s" % ("开" if music_enabled else "关"), toggle_audio.bind(true, from_pause))
 	add_choice("音效：%s" % ("开" if effects_enabled else "关"), toggle_audio.bind(false, from_pause))
 	add_choice("返回", show_pause_menu if from_pause else show_main_menu)
-	for control: Control in choices.get_children():
-		control.add_theme_font_override("font", INTERFACE_FONT)
 
 
 func toggle_audio(music: bool, from_pause: bool) -> void:
@@ -1886,6 +1901,9 @@ func resize_hud() -> void:
 	minimap.offset_right = -28
 	minimap.offset_top = 151 if portrait else 97
 	minimap.offset_bottom = 548 if portrait else 351
+	var collection_scroll := choices.get_node_or_null("CollectionScroll") as ScrollContainer
+	if collection_scroll != null:
+		resize_collection_scroll(collection_scroll, dimensions)
 	if is_instance_valid(race_standings):
 		resize_race_results(dimensions)
 	elif story_result_open:
@@ -1933,8 +1951,7 @@ func show_panel(heading: String, detail: String) -> void:
 		child.queue_free()
 	if not heading.is_empty():
 		var heading_label := label(choices, heading, 52 if portrait else 31, course.accent.darkened(0.51))
-		if race_picker or game_paused:
-			heading_label.add_theme_font_override("font", MENU_FONT)
+		heading_label.add_theme_font_override("font", MENU_FONT)
 	if not detail.is_empty():
 		label(choices, detail, 34 if portrait else 22)
 	overlay.show()
@@ -1948,8 +1965,7 @@ func add_choice(text: String, callback: Callable, container: Container = null) -
 	var portrait := dimensions.y > dimensions.x
 	button.custom_minimum_size.y = (130 if portrait else 66) if main_menu_open else (144 if portrait else 76)
 	button.add_theme_font_size_override("font_size", 40 if portrait else 25)
-	if main_menu_open or race_picker or game_paused:
-		button.add_theme_font_override("font", MENU_FONT)
+	button.add_theme_font_override("font", MENU_FONT)
 	button.add_theme_stylebox_override("normal", panel_style(Color("#53394e") if main_menu_open else Color("#263d56"), 13, 8))
 	button.add_theme_stylebox_override("hover", panel_style(Color("#39536d"), 7, 6))
 	button.add_theme_stylebox_override("pressed", panel_style(Color("#477089"), 7, 6))

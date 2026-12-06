@@ -1,0 +1,9 @@
+[gd_resource type="FontVariation" load_steps=4 format=3]
+
+[ext_resource type="FontFile" path="res://art/ZCOOLKuaiLe-Menu.ttf" id="1_menu"]
+[ext_resource type="FontFile" path="res://art/PlaygroundSansSC-Regular.otf" id="2_regular"]
+[ext_resource type="FontFile" path="res://art/PlaygroundSansSC.otf" id="3_ui"]
+
+[resource]
+base_font = ExtResource("1_menu")
+fallbacks = Array[Font]([ExtResource("2_regular"), ExtResource("3_ui")])
