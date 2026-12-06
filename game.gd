@@ -47,7 +47,7 @@ const AIR_DRIVE_FACTOR := 0.22
 const JUMP_BUFFER := 0.15
 const COYOTE_TIME := 0.09
 const UPGRADES = ["灵活转向", "强力刹车", "轻盈起跳"]
-const PERKS = ["提高推力", "缩短制动距离", "跳得更高"]
+const PERKS = ["提高推力", "加速和刹车更强", "跳得更高"]
 const RACE_SOUNDS := {
 	&"hop": preload("res://art/sfx/hop.wav"),
 	&"spring": preload("res://art/sfx/spring.wav"),
@@ -400,7 +400,7 @@ func _physics_process(delta: float) -> void:
 	update_branch(distance, not grounded)
 	update_jump(delta, wants_hop, grounded, forward)
 	if manual_jump_active:
-		ball.apply_central_force(-planar * AIR_DRAG)
+		ball.apply_central_force(-planar * manual_jump_drag())
 	if grounded and lateral < width - RADIUS:
 		safe_position = ball.position + Vector3.UP * 0.065
 	var snack_bonus := snack_acceleration()
@@ -416,9 +416,10 @@ func _physics_process(delta: float) -> void:
 	brake_held = braking
 	if braking:
 		var brake_strength := 4.0 + upgrades[1] * 1.7
-		ball.apply_central_force((-planar * brake_strength * grip).limit_length(44.0))
+		var brake_cap := 44.0 + upgrades[1] * 5.0
+		ball.apply_central_force((-planar * brake_strength * grip).limit_length(brake_cap))
 	elif drive.length_squared() > 0 and planar.dot(drive.normalized()) < cap:
-		var power := 19.0 + upgrades[0] * 3.0
+		var power := 19.0 + upgrades[0] * 3.0 + upgrades[1] * 2.0
 		var drive_factor := AIR_DRIVE_FACTOR if manual_jump_active else (1.0 if grounded else 0.38)
 		ball.apply_central_force(drive * power * snack_bonus * drive_factor)
 
@@ -460,6 +461,10 @@ func update_jump(delta: float, pressed: bool, grounded: bool, forward: Vector3) 
 func manual_jump_speed() -> float:
 	# The upgrade never exceeds +1.05 m/s, even with ranks from older saves.
 	return JUMP_SPEED + 1.05 * (1.0 - pow(0.66, upgrades[2]))
+
+
+func manual_jump_drag() -> float:
+	return AIR_DRAG - 0.12 * (1.0 - pow(0.82, upgrades[2]))
 
 
 func launch(up_speed: float, forward_impulse: Vector3) -> void:
