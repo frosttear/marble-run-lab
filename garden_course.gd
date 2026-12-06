@@ -150,6 +150,8 @@ func build_pickups() -> void:
 		var z := 30.0 + i * 88.0
 		var side := -1.55 if i % 2 == 0 else 1.55
 		add_pickup(Vector3(center(z) + side, height(z) + 1.12, -z))
+		z += 3.2
+		add_pickup(Vector3(center(z) + side, height(z) + 1.12, -z))
 
 
 func add_pickup(at: Vector3) -> void:
@@ -278,6 +280,7 @@ func build_road(start: float, end: float, deck: Material) -> void:
 	shape.backface_collision = true
 	shape.set_faces(collision)
 	var body := StaticBody3D.new()
+	body.add_to_group("course_floor")
 	var hit := CollisionShape3D.new()
 	hit.shape = shape
 	body.add_child(hit)

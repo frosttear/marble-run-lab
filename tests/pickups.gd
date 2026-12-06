@@ -13,7 +13,7 @@ func check_pickups() -> void:
 	game = load("res://main.tscn").instantiate()
 	root.add_child(game)
 	var garden_snacks := count_kind(game.course.collectibles, "snack")
-	if garden_snacks != 10 or game.course.collectibles.size() != 10 or game.course.boosts.size() != 5:
+	if garden_snacks != 20 or game.course.collectibles.size() != 20 or game.course.boosts.size() != 5:
 		fail("garden pickup or boost count")
 		return
 	game.active = true
@@ -35,7 +35,7 @@ func check_pickups() -> void:
 		var course := Course.new()
 		root.add_child(course)
 		course.build(stage, 2718)
-		if count_kind(course.collectibles, "snack") != 10 or course.collectibles.size() != 10 or course.boosts.is_empty():
+		if count_kind(course.collectibles, "snack") != 20 or course.collectibles.size() != 20 or (not course.snowy and course.boosts.is_empty()):
 			fail("pickup or boost count in stage " + str(stage + 1))
 			return
 		course.queue_free()

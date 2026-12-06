@@ -392,6 +392,7 @@ func build_ribbon(start: float, end: float, edge: Callable, material: Material, 
 	road.material_override = material
 	add_child(road)
 	var floor_body := snow_mesh_collision(mesh)
+	floor_body.add_to_group("course_floor")
 	if slippery:
 		var contact := PhysicsMaterial.new()
 		contact.friction = 0.06
@@ -848,6 +849,9 @@ func build_pickups(stage: int) -> void:
 			snack_positions.append(Vector3(0, y + 1.1, -z))
 	for position in snack_positions:
 		add_pickup(position)
+		var next_z := -position.z + 3.2
+		var next_y := snow_height(next_z) + 1.1 if snowy else position.y
+		add_pickup(Vector3(center_at(next_z), next_y, -next_z))
 
 
 func add_pickup(at: Vector3) -> void:
@@ -884,6 +888,7 @@ func track(x: float, start: float, end: float, low: float, high: float, width: f
 	var top := Vector3(x, (low + high) / 2, -(start + end) / 2)
 	var length := Vector2(end - start, high - low).length()
 	var slab := StaticBody3D.new()
+	slab.add_to_group("course_floor")
 	slab.transform = Transform3D(basis, top - basis.y * 0.27)
 	add_child(slab)
 	var deck := box(slab, Vector3(width, 0.54, length), Color.WHITE)

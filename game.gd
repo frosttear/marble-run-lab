@@ -35,6 +35,13 @@ const JUMP_BUFFER := 0.15
 const COYOTE_TIME := 0.09
 const UPGRADES = ["灵活转向", "强力刹车", "轻盈起跳"]
 const PERKS = ["提高推力", "缩短制动距离", "跳得更高"]
+const RACE_SOUNDS := {
+	&"hop": preload("res://art/sfx/hop.wav"),
+	&"spring": preload("res://art/sfx/spring.wav"),
+	&"bump": preload("res://art/sfx/bump.wav"),
+	&"boost": preload("res://art/sfx/boost.wav"),
+	&"snack": preload("res://art/sfx/snack.wav"),
+}
 
 var stage := 0
 var solo_trial := false
@@ -55,6 +62,8 @@ var main_menu_open := false
 var game_paused := false
 var paused_velocities: Dictionary = {}
 var wall_hit_cooldown := 0.0
+var impact_sound_cooldown := 0.0
+var sound_players: Dictionary[StringName, AudioStreamPlayer] = {}
 var race_difficulty := 0
 var grid_time := 0.0
 var start_message_time := 0.0
@@ -126,6 +135,11 @@ var choices: VBoxContainer
 
 
 func _ready() -> void:
+	for cue in RACE_SOUNDS:
+		var player := AudioStreamPlayer.new()
+		player.stream = RACE_SOUNDS[cue]
+		add_child(player)
+		sound_players[cue] = player
 	bind("forward", [KEY_W, KEY_UP])
 	bind("back", [KEY_S, KEY_DOWN])
 	bind("left", [KEY_A, KEY_LEFT])
@@ -187,6 +201,9 @@ func load_stage() -> void:
 	branch_cleared = false
 	branch_banner.hide()
 	wall_hit_cooldown = 0.0
+	impact_sound_cooldown = 0.0
+	for player in sound_players.values():
+		player.stop()
 	for opponent in opponents:
 		remove_child(opponent)
 		opponent.queue_free()
@@ -307,6 +324,7 @@ func _physics_process(delta: float) -> void:
 		return
 	start_message_time = maxf(0.0, start_message_time - delta)
 	wall_hit_cooldown = maxf(0.0, wall_hit_cooldown - delta)
+	impact_sound_cooldown = maxf(0.0, impact_sound_cooldown - delta)
 	course.advance(delta)
 	for opponent in opponents:
 		opponent.drive(course, delta, stage_time, race_difficulty, race_racers)
@@ -403,6 +421,7 @@ func launch(up_speed: float, forward_impulse: Vector3) -> void:
 	jump_pending = 0.0
 	ground_grace = 0.0
 	takeoff_lock = 0.15
+	play_sound(&"spring" if not forward_impulse.is_zero_approx() else &"hop")
 	pulse_jump(0.51, false)
 
 
@@ -514,6 +533,7 @@ func on_pickup(body: Node3D, pickup: Area3D) -> void:
 	snack_count = mini(snack_count + 1, 10)
 	pickup.set_deferred("monitoring", false)
 	pickup.hide()
+	play_sound(&"snack", -13.0)
 
 
 func snack_acceleration() -> float:
@@ -525,12 +545,28 @@ func apply_boost() -> void:
 		var forward := course.forward_at(-ball.position.z)
 		var needed := maxf(3.0, 21.0 - ball.linear_velocity.dot(forward))
 		ball.apply_central_impulse(forward * needed)
+		play_sound(&"boost")
 
 
 func on_player_contact(body: Node) -> void:
-	if active and not game_paused and wall_hit_cooldown <= 0.0 and body.is_in_group("course_wall"):
+	if not active or game_paused:
+		return
+	if wall_hit_cooldown <= 0.0 and body.is_in_group("course_wall"):
 		wall_hit_cooldown = 0.26
 		apply_wall_slowdown.call_deferred(ball)
+	if impact_sound_cooldown <= 0.0 and not body.is_in_group("course_floor"):
+		var speed := Vector2(previous_velocity.x, previous_velocity.z).length()
+		if speed >= 1.8:
+			impact_sound_cooldown = 0.22
+			play_sound(&"bump", -8.0 + linear_to_db(clampf(speed / 10.0, 0.3, 1.0)))
+
+
+func play_sound(cue: StringName, volume_db := -9.0) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var player := sound_players[cue]
+	player.volume_db = volume_db
+	player.play()
 
 
 func apply_wall_slowdown(racer: RigidBody3D) -> void:
