@@ -30,6 +30,9 @@ const ADVENTURE_TRANSITIONS := [
 	"羊羊在驿站暖了暖爪子。出门时，雪地上有一串新脚印，海边的灯塔刚刚亮起来。",
 ]
 const ADVENTURE_LIMITS := [115.0, 0.0, 100.0, 105.0, 0.0, 105.0, 100.0]
+const ADVENTURE_RACE_GRADE_TARGETS := {1: 90.0, 4: 105.0}
+const ADVENTURE_GRADES := ["S", "A", "B", "C"]
+const ADVENTURE_GRADE_COLORS := [Color("#ffe39b"), Color("#caa9ff"), Color("#a4d8ff"), Color("#dcdfed")]
 const FINAL_STAGE := 6
 const GARDEN_RECORD := "user://garden_spring_time_trial.cfg"
 const GARDEN_TRIAL_SEED := 2718
@@ -740,7 +743,7 @@ func finish_stage() -> void:
 
 func show_upgrade_picker() -> void:
 	var reward := "还可强化 %d 次" % reward_remaining if reward_remaining > 0 else "可以进入下一关"
-	show_story_result(Course.TITLES[stage] + " · 过关", ADVENTURE_TRANSITIONS[stage] + "\n\n" + reward)
+	show_story_result(Course.TITLES[stage] + " · 过关", ADVENTURE_TRANSITIONS[stage] + "\n\n" + reward, true)
 	if last_upgrade >= 0:
 		var feedback := label(choices, "已强化 · %s %d 级" % [UPGRADES[last_upgrade], upgrades[last_upgrade]],
 			32 if get_viewport().get_visible_rect().size.y > get_viewport().get_visible_rect().size.x else 22, Color("#ffdb83"))
@@ -755,7 +758,16 @@ func show_upgrade_picker() -> void:
 	add_choice("主菜单", show_main_menu)
 
 
-func show_story_result(heading: String, detail: String) -> void:
+func adventure_grade_index(course_index: int, elapsed: float) -> int:
+	var target: float = ADVENTURE_RACE_GRADE_TARGETS.get(course_index, ADVENTURE_LIMITS[course_index])
+	var limits := [0.76, 0.88, 0.96]
+	for index in limits.size():
+		if elapsed <= target * limits[index]:
+			return index
+	return 3
+
+
+func show_story_result(heading: String, detail: String, cleared := false) -> void:
 	show_panel(heading, detail)
 	story_result_open = true
 	race_result_backdrop.color = Course.HORIZON[stage].darkened(0.82)
@@ -773,15 +785,31 @@ func show_story_result(heading: String, detail: String) -> void:
 	var story_copy: Label = choices.get_child(1)
 	story_copy.add_theme_color_override("font_color", Color("#f8f1ec"))
 	story_copy.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var summary_row := HBoxContainer.new()
+	summary_row.add_theme_constant_override("separation", 20)
+	choices.add_child(summary_row)
 	var grid := GridContainer.new()
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 24)
 	grid.add_theme_constant_override("v_separation", 8)
-	choices.add_child(grid)
+	summary_row.add_child(grid)
 	var summary := ["本关用时  " + time_text(stage_time), "跳跃次数  %d" % stage_actions.x,
 		"碰撞次数  %d" % stage_actions.y, "刹车次数  %d" % stage_actions.z]
 	for item in summary:
 		label(grid, item, 25, Color("#e3effa")).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if cleared:
+		var grade := adventure_grade_index(stage, stage_time)
+		var color: Color = ADVENTURE_GRADE_COLORS[grade]
+		var badge := PanelContainer.new()
+		var trim := panel_style(Color("#293c56"), 18, 2)
+		trim.set_border_width_all(2)
+		trim.border_color = color.darkened(0.3)
+		badge.add_theme_stylebox_override("panel", trim)
+		summary_row.add_child(badge)
+		var letter := label(badge, ADVENTURE_GRADES[grade], 65, color)
+		letter.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		letter.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	refresh_story_layout.call_deferred()
 
 
@@ -795,8 +823,13 @@ func resize_story_result(dimensions: Vector2) -> void:
 	var title_label: Label = choices.get_child(0)
 	title_label.add_theme_font_size_override("font_size", 76 if portrait else 46)
 	choices.get_child(1).add_theme_font_size_override("font_size", 39 if portrait else 25)
-	for metric: Label in choices.get_child(2).get_children():
+	var summary_row: HBoxContainer = choices.get_child(2)
+	for metric: Label in summary_row.get_child(0).get_children():
 		metric.add_theme_font_size_override("font_size", 38 if portrait else 25)
+	if summary_row.get_child_count() > 1:
+		var badge: PanelContainer = summary_row.get_child(1)
+		badge.custom_minimum_size.x = 190 if portrait else 114
+		badge.get_child(0).add_theme_font_size_override("font_size", 108 if portrait else 68)
 	result_panel.custom_minimum_size.x = dimensions.x * (0.90 if portrait else 0.53)
 	var panel_height := result_panel.get_combined_minimum_size().y
 	var art_height := minf(dimensions.x * 0.72, maxf(0.0, dimensions.y - panel_height - 26.0)) if portrait else 0.0
@@ -811,7 +844,7 @@ func resize_story_result(dimensions: Vector2) -> void:
 
 
 func show_homecoming() -> void:
-	show_story_result("羊羊回家了", "推开家门，窗边还留着一小块阳光。\n羊羊把铃铛放在窗台，蜷进熟悉的软垫。\n往后的日子，晒晒太阳，等饭，听雨。")
+	show_story_result("羊羊回家了", "推开家门，窗边还留着一小块阳光。\n羊羊把铃铛放在窗台，蜷进熟悉的软垫。\n往后的日子，晒晒太阳，等饭，听雨。", true)
 	var viewport_size := get_viewport().get_visible_rect().size
 	var detail_size := 32 if viewport_size.y > viewport_size.x else 22
 	label(choices, "总用时  " + time_text(completed_time()), detail_size, Color("#e3effa"))

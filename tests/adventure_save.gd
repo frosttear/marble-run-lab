@@ -34,6 +34,15 @@ func check_adventure() -> void:
 	if not game.upgrade_pending or game.stage != 0 or game.splits.size() != 1:
 		fail("the pending upgrade did not survive loading")
 		return
+	for i in 4:
+		var times := [80.0, 90.0, 105.0, 114.0]
+		if game.adventure_grade_index(0, times[i]) != i:
+			fail("cleared-stage times should cover all four grade bands")
+			return
+	var summary: HBoxContainer = game.choices.get_child(2)
+	if summary.get_child_count() != 2 or summary.get_child(1).get_child(0).text != "A":
+		fail("the restored victory summary should show its grade after the statistics")
+		return
 	game.pick_upgrade(1)
 	game.start_trial()
 	game.resume_adventure()
