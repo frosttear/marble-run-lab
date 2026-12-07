@@ -16,15 +16,15 @@ const MENU_PORTRAIT := preload("res://art/menu-cover-portrait.webp")
 const ADVENTURE_SAVE := "user://yangyang_adventure.cfg"
 const ADVENTURE_RESULT_ART := [
 	"01-story.webp", "02-story.webp", "03-story.webp", "04-story.webp",
-	"05-story.webp", "06.webp", "",
+	"05.webp", "06.webp", "",
 ]
 const ADVENTURE_STORIES := [
 	"羊羊午睡醒来，发现铃铛被风吹出了院子。\n花盆边有一串脚印，通向积木花园。",
 	"仔仔在工坊门口等着羊羊。\n它看见铃铛滚上了坡，邀羊羊一起追过去。",
 	"彩虹坡道的尽头传来一声叮当。\n羊羊循着声音，来到溪谷边。",
 	"风吹过木桥，铃铛的声音从对岸传来。\n仔仔在桥头等羊羊，指了指前方的屋顶。",
-	"集市快收摊了，仔仔在屋顶等着羊羊。\n摊主说，铃铛顺着雪坡滚向了海边。",
-	"在雪坡驿站门口，羊羊看见了仔仔和枫叶。\n枫叶在门边等雪停，看见一串小脚印通向海边。",
+	"集市快收摊了，仔仔和枫叶在屋顶等着羊羊。\n三只小动物一起出发，向雪坡入口全速前进。",
+	"羊羊、仔仔和枫叶在雪坡驿站歇脚。\n枫叶在门边等雪停，看见一串小脚印通向海边。",
 	"仔仔和枫叶在灯塔下等羊羊。\n铃铛就在海边的石阶上。",
 ]
 const ADVENTURE_TRANSITIONS := [
@@ -32,10 +32,11 @@ const ADVENTURE_TRANSITIONS := [
 	"铃铛被最后一块弹板弹上了高坡，在彩虹的另一头闪了一下。羊羊抬脚追了上去。",
 	"羊羊跑到彩虹尽头，听见叮当声混进了水声里。坡下有一座小木桥。",
 	"过了木桥，仔仔朝山坡上的彩棚叫了一声。羊羊顺着石阶爬向屋顶集市。",
-	"摊主正在收彩棚，说铃铛滚进了雪里。羊羊和仔仔一起跑向亮着灯的驿站。",
+	"摊主正在收彩棚，说铃铛滚进了雪里。羊羊、仔仔和枫叶一起跑向亮着灯的驿站。",
 	"羊羊、仔仔和枫叶在驿站暖了暖爪子。雪一停，三只小动物就顺着脚印向灯塔出发。",
 ]
 const ADVENTURE_LIMITS := [115.0, 0.0, 100.0, 105.0, 0.0, 105.0, 100.0]
+const MARKET_STAGE := 4
 const ADVENTURE_RACE_GRADE_TARGETS := {1: 90.0, 4: 105.0}
 const ADVENTURE_GRADES := ["S", "A", "B", "C"]
 const ADVENTURE_GRADE_COLORS := [Color("#ffe39b"), Color("#caa9ff"), Color("#a4d8ff"), Color("#dcdfed")]
@@ -925,6 +926,8 @@ func adventure_is_race() -> bool:
 
 
 func adventure_target() -> String:
+	if stage == MARKET_STAGE:
+		return "通关目标：获得第一名"
 	if adventure_is_race():
 		return "通关目标：抢在仔仔前完赛"
 	return "通关目标：%s 内完赛" % time_text(ADVENTURE_LIMITS[stage])
@@ -1037,6 +1040,9 @@ func set_starting_grid() -> void:
 	race_racers.append(ball)
 	if not racing:
 		add_rival(Vector3(-1.52, RADIUS + 0.04, 0.0), RaceOpponent.Animal.DOG, RaceOpponent.RACER_NAME, Color("#ce793e"))
+		if stage == MARKET_STAGE:
+			var maple := add_rival(Vector3(1.52, RADIUS + 0.04, 0.0), RaceOpponent.Animal.CAT, "枫叶", Color("#edf1f7"))
+			maple.preferred_side = 1.0
 		return
 	var names := ["团子", "豆豆", "桃桃", "栗子", "米粒", "棉花", "铃铃", "奶糖", "果果", "糯米"]
 	names.shuffle()
