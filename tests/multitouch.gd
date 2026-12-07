@@ -35,11 +35,15 @@ func check_controls() -> void:
 	if Engine.max_fps != 30 or Engine.physics_ticks_per_second != 120:
 		fail("economy should cap rendering without changing physics")
 		return
-	game.toggle_graphics_quality()
+	game.select_graphics_quality(game.GraphicsQuality.SMOOTH)
 	if Engine.max_fps != 60 or not game.course.sun.shadow_enabled or not is_equal_approx(root.scaling_3d_scale, 1.0):
 		fail("switching to smooth mode did not restore rendering quality")
 		return
-	game.toggle_graphics_quality()
+	game.select_graphics_quality(game.GraphicsQuality.BALANCED)
+	if Engine.max_fps != 45 or not is_equal_approx(root.scaling_3d_scale, 0.85):
+		fail("balanced mode should use its own frame cap and render scale")
+		return
+	game.select_graphics_quality(game.GraphicsQuality.ECONOMY)
 	await wait_steps(20)
 	var touch = game.touch
 	var stick: Vector2 = touch.stick_center()

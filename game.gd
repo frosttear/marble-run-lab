@@ -130,8 +130,8 @@ var contact_ring := TorusMesh.new()
 var ring_material := StandardMaterial3D.new()
 var touch: TouchControls
 var footer: Label
-var quality_button: Button
-var quality_preference := -1
+enum GraphicsQuality { AUTO = -1, SMOOTH, ECONOMY, BALANCED }
+var quality_preference := GraphicsQuality.AUTO
 const DISPLAY_SETTINGS := "user://display_settings.cfg"
 var hud_card: PanelContainer
 var hud_top: VBoxContainer
@@ -166,12 +166,14 @@ var course_hint_label: Label
 var race_lineup_open := false
 var overlay: CenterContainer
 var choices: VBoxContainer
+var page_art: TextureRect
 var album_frame: PanelContainer
 var album_photo: TextureRect
 var album_title: Label
 var album_status: Label
 var album_counter: Label
 var album_page := 0
+var album_scroll_position := 0
 var album_finger := -1
 var album_touch_start := Vector2.ZERO
 
@@ -215,7 +217,8 @@ func _ready() -> void:
 	ring_material.albedo_color = Color("#f2d991")
 	var display := ConfigFile.new()
 	if display.load(DISPLAY_SETTINGS) == OK:
-		quality_preference = clampi(int(display.get_value("display", "economy", -1)), -1, 1)
+		var saved_quality := int(display.get_value("display", "quality", display.get_value("display", "economy", GraphicsQuality.AUTO)))
+		quality_preference = clampi(saved_quality, GraphicsQuality.AUTO, GraphicsQuality.BALANCED) as GraphicsQuality
 		music_enabled = bool(display.get_value("audio", "music", true))
 		effects_enabled = bool(display.get_value("audio", "effects", true))
 	create_hud()
@@ -1499,7 +1502,7 @@ func show_collection(gallery: bool) -> void:
 	if gallery:
 		show_album()
 		return
-	show_panel("成就", "")
+	show_illustrated_page("成就")
 	var portrait := get_viewport().get_visible_rect().size.y > get_viewport().get_visible_rect().size.x
 	var scroll := CollectionScroll.new()
 	scroll.name = "CollectionScroll"
@@ -1541,12 +1544,87 @@ func show_collection(gallery: bool) -> void:
 
 func resize_collection_scroll(scroll: ScrollContainer, dimensions: Vector2) -> void:
 	var portrait := dimensions.y > dimensions.x
-	var height := minf(940, dimensions.y * 0.58) if portrait else minf(360, dimensions.y * 0.52)
-	scroll.custom_minimum_size = Vector2(826 if portrait else 520, height)
+	var height := minf(1650, dimensions.y * 0.69) if portrait else minf(475, dimensions.y * 0.68)
+	scroll.custom_minimum_size = Vector2(minf(dimensions.x * 0.88, 1080 if portrait else 820), height)
+
+
+func show_illustrated_page(heading: String, artwork := "collection-backdrop.webp") -> void:
+	show_panel("", "")
+	page_art.texture = load("res://art/" + artwork) as Texture2D
+	page_art.show()
+	result_panel.add_theme_stylebox_override("panel", panel_style(Color.TRANSPARENT, 0, 20))
+	if not heading.is_empty():
+		var portrait := get_viewport().get_visible_rect().size.y > get_viewport().get_visible_rect().size.x
+		label(choices, heading, 37 if portrait else 24).add_theme_font_override("font", MENU_FONT)
 
 
 func show_album() -> void:
-	show_panel("图鉴", "")
+	show_illustrated_page("")
+	var scroll := CollectionScroll.new()
+	scroll.name = "AlbumOverview"
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.track_taps = true
+	choices.add_child(scroll)
+	var grid := GridContainer.new()
+	grid.name = "Photos"
+	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
+	scroll.add_child(grid)
+	for index in Achievements.GALLERY.size():
+		var entry: Array = Achievements.GALLERY[index]
+		var tile := Button.new()
+		tile.clip_contents = true
+		tile.tooltip_text = entry[0]
+		tile.add_theme_stylebox_override("normal", panel_style(Color("#e9dfd4"), 10, 0))
+		tile.pressed.connect(open_album_detail.bind(index), CONNECT_DEFERRED)
+		grid.add_child(tile)
+		if not entry[1].is_empty() and achievements.has(entry[1]):
+			var thumbnail := TextureRect.new()
+			thumbnail.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			thumbnail.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			thumbnail.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+			thumbnail.texture = load(entry[2]) as Texture2D
+			tile.add_child(thumbnail)
+			thumbnail.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		else:
+			var status := label(tile, "待补充" if entry[1].is_empty() else "未解锁", 28, Color("#683947"))
+			status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			status.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	scroll.tapped.connect(func(point: Vector2):
+		for tile: Button in grid.get_children():
+			if tile.get_global_rect().has_point(point):
+				tile.pressed.emit()
+				return)
+	resize_album_overview(scroll, get_viewport().get_visible_rect().size)
+	scroll.set_deferred("scroll_vertical", album_scroll_position)
+	var tabs := HBoxContainer.new()
+	choices.add_child(tabs)
+	add_choice("成就", show_collection.bind(false), tabs).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	add_choice("主菜单", show_main_menu, tabs).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+
+func resize_album_overview(scroll: ScrollContainer, dimensions: Vector2) -> void:
+	var portrait := dimensions.y > dimensions.x
+	var width := minf(dimensions.x * 0.89, 1120 if portrait else 960)
+	var height := minf(dimensions.y * 0.72, 1750 if portrait else 530)
+	scroll.custom_minimum_size = Vector2(width, height)
+	var grid := scroll.get_node("Photos") as GridContainer
+	grid.columns = 3 if portrait else 5
+	var edge := floorf((width - 24.0 - 8.0 * (grid.columns - 1)) / grid.columns)
+	for tile: Button in grid.get_children():
+		tile.custom_minimum_size = Vector2(edge, edge)
+
+
+func open_album_detail(index: int) -> void:
+	var overview := choices.get_node_or_null("AlbumOverview") as ScrollContainer
+	if overview == null:
+		return
+	album_scroll_position = overview.scroll_vertical
+	album_page = index
+	show_illustrated_page("")
 	var dimensions := get_viewport().get_visible_rect().size
 	var portrait := dimensions.y > dimensions.x
 	album_title = label(choices, "", 43 if portrait else 27)
@@ -1578,10 +1656,7 @@ func show_album() -> void:
 	album_counter.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var next := add_choice(">", turn_album_page.bind(1), navigation)
 	next.tooltip_text = "后一图"
-	var tabs := HBoxContainer.new()
-	choices.add_child(tabs)
-	add_choice("成就", show_collection.bind(false), tabs).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	add_choice("主菜单", show_main_menu, tabs).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	add_choice("返回图鉴", show_album)
 	turn_album_page(0)
 
 
@@ -1608,9 +1683,12 @@ func turn_album_page(offset: int) -> void:
 func _input(event: InputEvent) -> void:
 	if not is_instance_valid(album_frame) or not album_frame.is_visible_in_tree():
 		return
-	if event is InputEventKey and event.pressed and event.physical_keycode in [KEY_LEFT, KEY_RIGHT]:
+	if event is InputEventKey and event.pressed and event.physical_keycode in [KEY_LEFT, KEY_RIGHT, KEY_ESCAPE]:
 		if not event.echo:
-			turn_album_page(-1 if event.physical_keycode == KEY_LEFT else 1)
+			if event.physical_keycode == KEY_ESCAPE:
+				show_album()
+			else:
+				turn_album_page(-1 if event.physical_keycode == KEY_LEFT else 1)
 		get_viewport().set_input_as_handled()
 	elif event is InputEventScreenTouch:
 		if event.pressed and album_finger == -1 and album_frame.get_global_rect().has_point(event.position):
@@ -1662,7 +1740,6 @@ func toggle_pause() -> void:
 func show_pause_menu() -> void:
 	show_panel("已暂停 · " + Course.TITLES[stage], Course.HINTS[stage])
 	add_choice("继续  ·  Esc", toggle_pause)
-	quality_button = add_choice(quality_caption(), toggle_graphics_quality)
 	add_choice("设置", show_audio_settings.bind(true))
 	add_choice("主菜单", show_main_menu)
 
@@ -1671,7 +1748,12 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo:
 		return
 	if event.physical_keycode == KEY_ESCAPE:
-		if not main_menu_open:
+		if page_art.visible:
+			if game_paused:
+				show_pause_menu()
+			else:
+				show_main_menu()
+		elif not main_menu_open:
 			toggle_pause()
 		return
 	if game_paused:
@@ -1707,15 +1789,30 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				pick_upgrade(event.physical_keycode - KEY_1)
 
 
-func economy_enabled() -> bool:
-	return touch.touch_device if quality_preference < 0 else quality_preference == 1
-
-
 func show_audio_settings(from_pause: bool) -> void:
 	main_menu_open = false
 	menu_art.hide()
 	menu_title.hide()
-	show_panel("设置", "")
+	show_illustrated_page("设置", "settings-backdrop.webp")
+	var portrait := get_viewport().get_visible_rect().size.y > get_viewport().get_visible_rect().size.x
+	label(choices, "画质", 33 if portrait else 23)
+	var quality_options := HBoxContainer.new()
+	choices.add_child(quality_options)
+	var group := ButtonGroup.new()
+	var selected_style := panel_style(Color("#236651"), 13, 8)
+	var captions := {
+		GraphicsQuality.AUTO: "自动",
+		GraphicsQuality.ECONOMY: "省电",
+		GraphicsQuality.BALANCED: "标准",
+		GraphicsQuality.SMOOTH: "流畅",
+	}
+	for mode: GraphicsQuality in captions:
+		var option := add_choice(captions[mode], select_graphics_quality.bind(mode), quality_options)
+		option.toggle_mode = true
+		option.button_group = group
+		option.set_pressed_no_signal(quality_preference == mode)
+		option.add_theme_stylebox_override("pressed", selected_style)
+		option.add_theme_stylebox_override("hover_pressed", selected_style)
 	add_choice("音乐：%s" % ("开" if music_enabled else "关"), toggle_audio.bind(true, from_pause))
 	add_choice("音效：%s" % ("开" if effects_enabled else "关"), toggle_audio.bind(false, from_pause))
 	add_choice("返回", show_pause_menu if from_pause else show_main_menu)
@@ -1735,36 +1832,34 @@ func toggle_audio(music: bool, from_pause: bool) -> void:
 
 func save_settings() -> void:
 	var display := ConfigFile.new()
-	display.set_value("display", "economy", quality_preference)
+	display.set_value("display", "quality", quality_preference)
 	display.set_value("audio", "music", music_enabled)
 	display.set_value("audio", "effects", effects_enabled)
 	display.save(DISPLAY_SETTINGS)
 
 
-func toggle_graphics_quality() -> void:
-	quality_preference = int(not economy_enabled())
+func select_graphics_quality(mode: GraphicsQuality) -> void:
+	quality_preference = mode
 	save_settings()
 	update_render_budget()
 
 
 func update_render_budget() -> void:
-	var economy := economy_enabled()
-	var frame_limit := (30 if economy else 60) if active and not game_paused else 15
+	var mode := quality_preference
+	if mode == GraphicsQuality.AUTO:
+		mode = GraphicsQuality.ECONOMY if touch.touch_device else GraphicsQuality.SMOOTH
+	var caps := [60, 30, 45]
+	var scales := [1.0, 0.70, 0.85]
+	var frame_limit: int = caps[mode] if active and not game_paused else 15
 	if Engine.max_fps != frame_limit:
 		Engine.max_fps = frame_limit
 	var viewport := get_viewport()
-	var render_scale := 0.70 if economy else 1.0
+	var render_scale: float = scales[mode]
 	if not is_equal_approx(viewport.scaling_3d_scale, render_scale):
 		viewport.scaling_3d_scale = render_scale
-	if course.sun.shadow_enabled == economy:
-		course.sun.shadow_enabled = not economy
-	if is_instance_valid(quality_button) and quality_button.text != quality_caption():
-		quality_button.text = quality_caption()
-		quality_button.set_meta("desktop_caption", quality_button.text)
-
-
-func quality_caption() -> String:
-	return "画质：省电" if economy_enabled() else "画质：流畅"
+	var shadows := mode != GraphicsQuality.ECONOMY
+	if course.sun.shadow_enabled != shadows:
+		course.sun.shadow_enabled = shadows
 
 
 func create_hud() -> void:
@@ -1903,6 +1998,13 @@ func create_hud() -> void:
 	race_result_art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	race_result_backdrop.add_child(race_result_art)
 	race_result_art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	page_art = TextureRect.new()
+	page_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	page_art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	page_art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	hud.add_child(page_art)
+	page_art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	page_art.hide()
 	overlay = CenterContainer.new()
 	hud.add_child(overlay)
 	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1977,6 +2079,9 @@ func resize_hud() -> void:
 	var collection_scroll := choices.get_node_or_null("CollectionScroll") as ScrollContainer
 	if collection_scroll != null:
 		resize_collection_scroll(collection_scroll, dimensions)
+	var overview := choices.get_node_or_null("AlbumOverview") as ScrollContainer
+	if overview != null:
+		resize_album_overview(overview, dimensions)
 	if is_instance_valid(album_frame):
 		resize_album(dimensions)
 	if is_instance_valid(race_standings):
@@ -2009,6 +2114,7 @@ func panel_style(color: Color, radius: int, padding: float) -> StyleBoxFlat:
 
 
 func show_panel(heading: String, detail: String) -> void:
+	page_art.hide()
 	album_frame = null
 	album_finger = -1
 	menu_version.visible = main_menu_open
