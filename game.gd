@@ -786,11 +786,11 @@ func adventure_grade_index(course_index: int, elapsed: float, collisions := 0) -
 	return 3
 
 
-func show_story_result(heading: String, detail: String, cleared := false) -> void:
+func show_story_result(heading: String, detail: String, cleared := false, illustration := "") -> void:
 	show_panel(heading, detail)
 	story_result_open = true
 	race_result_backdrop.color = Course.HORIZON[stage].darkened(0.82)
-	var path := "res://art/adventure-results/%02d.webp" % (stage + 1)
+	var path := "res://art/adventure-results/%02d.webp" % (stage + 1) if illustration.is_empty() else illustration
 	# A missing optional illustration leaves the stage palette and summary visible.
 	if ResourceLoader.exists(path):
 		race_result_art.texture = load(path) as Texture2D
@@ -877,7 +877,8 @@ func resize_story_result(dimensions: Vector2) -> void:
 
 
 func show_homecoming() -> void:
-	show_story_result("羊羊回家了", "推开家门，窗边还留着一小块阳光。\n羊羊把铃铛放在窗台，蜷进熟悉的软垫。\n往后的日子，晒晒太阳，等饭，听雨。", true)
+	var ending := "在灯塔道别后，大家各自回家。\n羊羊把铃铛放在窗台，蜷进熟悉的软垫。\n往后的日子，晒晒太阳，等饭，听雨。"
+	show_story_result("羊羊回家了", ending, true, "res://art/adventure-results/homecoming.webp")
 	var viewport_size := get_viewport().get_visible_rect().size
 	var detail_size := 32 if viewport_size.y > viewport_size.x else 22
 	label(choices, "总用时  " + time_text(completed_time()), detail_size, Color("#e3effa"))
