@@ -27,6 +27,13 @@ const GALLERY := [
 	["积木花园 · 赛后", "garden", "res://art/gallery/blocks-picnic.webp"],
 	["溪谷木桥 · 赛后", "creek", "res://art/gallery/creek-play.webp"],
 	["雪坡驿站 · 赛后", "snow", "res://art/gallery/snow-play.webp"],
+	["积木花园 · 探险", "garden", "res://art/adventure-results/01.webp"],
+	["弹弹工坊 · 探险", "workshop", "res://art/adventure-results/02.webp"],
+	["彩虹坡道 · 探险", "rainbow", "res://art/adventure-results/03.webp"],
+	["溪谷木桥 · 探险", "creek", "res://art/adventure-results/04.webp"],
+	["屋顶集市 · 探险", "market", "res://art/adventure-results/05.webp"],
+	["雪坡驿站 · 探险", "snow", "res://art/adventure-results/06.webp"],
+	["潮汐灯塔 · 探险", "lighthouse", "res://art/adventure-results/07.webp"],
 	["待补充", "", ""],
 ]
 
