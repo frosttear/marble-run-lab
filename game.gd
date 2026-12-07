@@ -14,22 +14,26 @@ const MenuLogo := preload("res://menu_logo.gd")
 const MENU_LANDSCAPE := preload("res://art/menu-cover.webp")
 const MENU_PORTRAIT := preload("res://art/menu-cover-portrait.webp")
 const ADVENTURE_SAVE := "user://yangyang_adventure.cfg"
+const ADVENTURE_RESULT_ART := [
+	"01-story.webp", "02-story.webp", "03-story.webp", "04-story.webp",
+	"05-story.webp", "06.webp", "",
+]
 const ADVENTURE_STORIES := [
 	"羊羊午睡醒来，发现铃铛被风吹出了院子。\n花盆边有一串脚印，通向积木花园。",
 	"仔仔在工坊门口等着羊羊。\n它看见铃铛滚上了坡，邀羊羊一起追过去。",
 	"彩虹坡道的尽头传来一声叮当。\n羊羊循着声音，来到溪谷边。",
 	"风吹过木桥，铃铛的声音从对岸传来。\n仔仔在桥头等羊羊，指了指前方的屋顶。",
 	"集市快收摊了，仔仔在屋顶等着羊羊。\n摊主说，铃铛顺着雪坡滚向了海边。",
-	"驿站门口的灯亮了，羊羊在门边歇了歇。\n雪地上有一串小脚印，朝着海边去了。",
-	"灯塔亮起来时，羊羊在石阶边找到了铃铛。\n海风渐渐小了，羊羊沿着熟悉的小路回家。",
+	"在雪坡驿站门口，羊羊看见了仔仔和枫叶。\n枫叶在门边等雪停，看见一串小脚印通向海边。",
+	"仔仔和枫叶在灯塔下等羊羊。\n铃铛就在海边的石阶上。",
 ]
 const ADVENTURE_TRANSITIONS := [
 	"积木拱门后响起一声叮当。羊羊顺着花盆边的脚印，来到弹弹工坊门口。",
 	"铃铛被最后一块弹板弹上了高坡，在彩虹的另一头闪了一下。羊羊抬脚追了上去。",
 	"羊羊跑到彩虹尽头，听见叮当声混进了水声里。坡下有一座小木桥。",
 	"过了木桥，仔仔朝山坡上的彩棚叫了一声。羊羊顺着石阶爬向屋顶集市。",
-	"摊主正在收彩棚，说铃铛滚进了雪里。羊羊回头向仔仔道别，朝亮着灯的驿站跑去。",
-	"羊羊在驿站暖了暖爪子。出门时，雪地上有一串新脚印，海边的灯塔刚刚亮起来。",
+	"摊主正在收彩棚，说铃铛滚进了雪里。羊羊和仔仔一起跑向亮着灯的驿站。",
+	"羊羊、仔仔和枫叶在驿站暖了暖爪子。雪一停，三只小动物就顺着脚印向灯塔出发。",
 ]
 const ADVENTURE_LIMITS := [115.0, 0.0, 100.0, 105.0, 0.0, 105.0, 100.0]
 const ADVENTURE_RACE_GRADE_TARGETS := {1: 90.0, 4: 105.0}
@@ -790,10 +794,9 @@ func show_story_result(heading: String, detail: String, cleared := false, illust
 	show_panel(heading, detail)
 	story_result_open = true
 	race_result_backdrop.color = Course.HORIZON[stage].darkened(0.82)
-	var path := "res://art/adventure-results/%02d.webp" % (stage + 1) if illustration.is_empty() else illustration
-	# A missing optional illustration leaves the stage palette and summary visible.
-	if ResourceLoader.exists(path):
-		race_result_art.texture = load(path) as Texture2D
+	var filename: String = ADVENTURE_RESULT_ART[stage] if illustration.is_empty() else illustration
+	if not filename.is_empty():
+		race_result_art.texture = load("res://art/adventure-results/" + filename) as Texture2D
 	race_result_ambient.texture = race_result_art.texture
 	race_result_backdrop.show()
 	result_panel.add_theme_stylebox_override("panel", panel_style(Color("#17263af5"), 20, 18))
@@ -878,7 +881,7 @@ func resize_story_result(dimensions: Vector2) -> void:
 
 func show_homecoming() -> void:
 	var ending := "在灯塔道别后，大家各自回家。\n羊羊把铃铛放在窗台，蜷进熟悉的软垫。\n往后的日子，晒晒太阳，等饭，听雨。"
-	show_story_result("羊羊回家了", ending, true, "res://art/adventure-results/homecoming.webp")
+	show_story_result("羊羊回家了", ending, true, "homecoming.webp")
 	var viewport_size := get_viewport().get_visible_rect().size
 	var detail_size := 32 if viewport_size.y > viewport_size.x else 22
 	label(choices, "总用时  " + time_text(completed_time()), detail_size, Color("#e3effa"))
