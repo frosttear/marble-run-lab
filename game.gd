@@ -166,6 +166,14 @@ var course_hint_label: Label
 var race_lineup_open := false
 var overlay: CenterContainer
 var choices: VBoxContainer
+var album_frame: PanelContainer
+var album_photo: TextureRect
+var album_title: Label
+var album_status: Label
+var album_counter: Label
+var album_page := 0
+var album_finger := -1
+var album_touch_start := Vector2.ZERO
 
 
 func _ready() -> void:
@@ -1488,9 +1496,12 @@ func show_collection(gallery: bool) -> void:
 	main_menu_open = false
 	menu_art.hide()
 	menu_title.hide()
-	show_panel("图鉴" if gallery else "成就", "")
+	if gallery:
+		show_album()
+		return
+	show_panel("成就", "")
 	var portrait := get_viewport().get_visible_rect().size.y > get_viewport().get_visible_rect().size.x
-	var scroll: ScrollContainer = ScrollContainer.new() if gallery else CollectionScroll.new()
+	var scroll := CollectionScroll.new()
 	scroll.name = "CollectionScroll"
 	resize_collection_scroll(scroll, get_viewport().get_visible_rect().size)
 	scroll.scroll_deadzone = 8
@@ -1501,45 +1512,30 @@ func show_collection(gallery: bool) -> void:
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	list.add_theme_constant_override("separation", 10)
 	scroll.add_child(list)
-	if gallery:
-		for entry in Achievements.GALLERY:
-			var title: String = entry[0]
-			var id: String = entry[1]
-			var button := add_choice(title if id.is_empty() or achievements.has(id) else "未解锁 · " + title,
-				show_gallery_photo.bind(title, entry[2]), list)
-			button.mouse_filter = Control.MOUSE_FILTER_PASS
-			button.disabled = id.is_empty() or not achievements.has(id)
-			if not button.disabled:
-				button.icon = load(entry[2]) as Texture2D
-				button.expand_icon = true
-				button.add_theme_constant_override("icon_max_width", 96 if portrait else 57)
-			if not id.is_empty() and not achievements.has(id):
-				label(list, "解锁条件 · " + Achievements.ENTRIES[id][0], 27 if portrait else 17)
-	else:
-		for id in Achievements.ENTRIES:
-			var entry: Array = Achievements.ENTRIES[id]
-			var unlocked: bool = achievements.has(id)
-			var row := PanelContainer.new()
-			row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			row.add_theme_stylebox_override("panel", panel_style(Color("#e9dfd4"), 9, 8))
-			list.add_child(row)
-			var copy := VBoxContainer.new()
-			copy.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			row.add_child(copy)
-			var heading := HBoxContainer.new()
-			heading.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			copy.add_child(heading)
-			var achievement_name := label(heading, entry[0], 46 if portrait else 30)
-			achievement_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			achievement_name.add_theme_font_override("font", MENU_FONT)
-			var status := label(heading, "已解锁" if unlocked else "未解锁", 35 if portrait else 23,
-				Color("#18583d") if unlocked else Color("#683947"))
-			status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-			var condition := label(copy, entry[1], 35 if portrait else 23, Color("#564962"))
-			condition.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	for id in Achievements.ENTRIES:
+		var entry: Array = Achievements.ENTRIES[id]
+		var unlocked: bool = achievements.has(id)
+		var row := PanelContainer.new()
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_theme_stylebox_override("panel", panel_style(Color("#e9dfd4"), 9, 8))
+		list.add_child(row)
+		var copy := VBoxContainer.new()
+		copy.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(copy)
+		var heading := HBoxContainer.new()
+		heading.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		copy.add_child(heading)
+		var achievement_name := label(heading, entry[0], 46 if portrait else 30)
+		achievement_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		achievement_name.add_theme_font_override("font", MENU_FONT)
+		var status := label(heading, "已解锁" if unlocked else "未解锁", 35 if portrait else 23,
+			Color("#18583d") if unlocked else Color("#683947"))
+		status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		var condition := label(copy, entry[1], 35 if portrait else 23, Color("#564962"))
+		condition.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var tabs := HBoxContainer.new()
 	choices.add_child(tabs)
-	add_choice("成就" if gallery else "图鉴", show_collection.bind(not gallery), tabs).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	add_choice("图鉴", show_collection.bind(true), tabs).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	add_choice("主菜单", show_main_menu, tabs).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 
@@ -1549,19 +1545,83 @@ func resize_collection_scroll(scroll: ScrollContainer, dimensions: Vector2) -> v
 	scroll.custom_minimum_size = Vector2(826 if portrait else 520, height)
 
 
-func show_gallery_photo(photo_name: String, path: String) -> void:
-	show_panel(photo_name, "")
+func show_album() -> void:
+	show_panel("图鉴", "")
 	var dimensions := get_viewport().get_visible_rect().size
 	var portrait := dimensions.y > dimensions.x
-	var photo := TextureRect.new()
-	photo.texture = load(path) as Texture2D
-	photo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	photo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	var width := minf(dimensions.x * 0.8, 826 if portrait else 720)
-	var height := width * photo.texture.get_height() / photo.texture.get_width()
-	photo.custom_minimum_size = Vector2(width, minf(height, dimensions.y * 0.66))
-	choices.add_child(photo)
-	add_choice("返回图鉴", show_collection.bind(true))
+	album_title = label(choices, "", 43 if portrait else 27)
+	album_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	album_title.add_theme_font_override("font", MENU_FONT)
+
+	album_frame = PanelContainer.new()
+	album_frame.add_theme_stylebox_override("panel", panel_style(Color("#e9dfd4"), 16, 12))
+	album_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	choices.add_child(album_frame)
+	album_photo = TextureRect.new()
+	album_photo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	album_photo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	album_photo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	album_frame.add_child(album_photo)
+	album_status = label(album_frame, "", 36 if portrait else 23, Color("#683947"))
+	album_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	album_status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	album_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	resize_album(dimensions)
+
+	var navigation := HBoxContainer.new()
+	choices.add_child(navigation)
+	var previous := add_choice("<", turn_album_page.bind(-1), navigation)
+	previous.tooltip_text = "前一图"
+	album_counter = label(navigation, "", 32 if portrait else 20)
+	album_counter.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	album_counter.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	album_counter.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var next := add_choice(">", turn_album_page.bind(1), navigation)
+	next.tooltip_text = "后一图"
+	var tabs := HBoxContainer.new()
+	choices.add_child(tabs)
+	add_choice("成就", show_collection.bind(false), tabs).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	add_choice("主菜单", show_main_menu, tabs).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	turn_album_page(0)
+
+
+func resize_album(dimensions: Vector2) -> void:
+	var portrait := dimensions.y > dimensions.x
+	album_frame.custom_minimum_size = Vector2(
+		minf(dimensions.x * 0.84, 1040 if portrait else 760),
+		minf(dimensions.y * (0.53 if portrait else 0.46), 1250 if portrait else 400))
+
+
+func turn_album_page(offset: int) -> void:
+	album_page = posmod(album_page + offset, Achievements.GALLERY.size())
+	var entry: Array = Achievements.GALLERY[album_page]
+	var id: String = entry[1]
+	var unlocked := not id.is_empty() and achievements.has(id)
+	album_title.text = "" if id.is_empty() else entry[0]
+	album_counter.text = "%d / %d" % [album_page + 1, Achievements.GALLERY.size()]
+	album_photo.texture = load(entry[2]) as Texture2D if unlocked else null
+	album_status.visible = not unlocked
+	if not unlocked:
+		album_status.text = "待补充" if id.is_empty() else "未解锁\n" + Achievements.ENTRIES[id][1]
+
+
+func _input(event: InputEvent) -> void:
+	if not is_instance_valid(album_frame) or not album_frame.is_visible_in_tree():
+		return
+	if event is InputEventKey and event.pressed and event.physical_keycode in [KEY_LEFT, KEY_RIGHT]:
+		if not event.echo:
+			turn_album_page(-1 if event.physical_keycode == KEY_LEFT else 1)
+		get_viewport().set_input_as_handled()
+	elif event is InputEventScreenTouch:
+		if event.pressed and album_finger == -1 and album_frame.get_global_rect().has_point(event.position):
+			album_finger = event.index
+			album_touch_start = event.position
+		elif not event.pressed and event.index == album_finger:
+			album_finger = -1
+			var movement: Vector2 = event.position - album_touch_start
+			if not event.canceled and absf(movement.x) >= album_frame.size.x * 0.1 and absf(movement.x) > absf(movement.y):
+				turn_album_page(1 if movement.x < 0 else -1)
+			get_viewport().set_input_as_handled()
 
 
 func version_caption() -> String:
@@ -1917,6 +1977,8 @@ func resize_hud() -> void:
 	var collection_scroll := choices.get_node_or_null("CollectionScroll") as ScrollContainer
 	if collection_scroll != null:
 		resize_collection_scroll(collection_scroll, dimensions)
+	if is_instance_valid(album_frame):
+		resize_album(dimensions)
 	if is_instance_valid(race_standings):
 		resize_race_results(dimensions)
 	elif story_result_open:
@@ -1947,6 +2009,8 @@ func panel_style(color: Color, radius: int, padding: float) -> StyleBoxFlat:
 
 
 func show_panel(heading: String, detail: String) -> void:
+	album_frame = null
+	album_finger = -1
 	menu_version.visible = main_menu_open
 	story_result_open = false
 	race_standings = null
@@ -1991,5 +2055,6 @@ func add_choice(text: String, callback: Callable, container: Container = null) -
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_instance_valid(touch):
+		album_finger = -1
 		touch.reset_input()
 		touch.queue_redraw()
