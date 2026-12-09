@@ -34,7 +34,7 @@ const GALLERY := [
 	["屋顶集市 · 探险", "market", "res://art/adventure-results/05.webp"],
 	["雪坡驿站 · 探险", "snow", "res://art/adventure-results/06.webp"],
 	["潮汐灯塔 · 探险", "lighthouse", "res://art/adventure-results/07.webp"],
-	["待补充", "", ""],
+	["羊羊在盆里", "adventure", "res://art/gallery/yangyang-scratcher.webp"],
 ]
 
 var unlocked := ConfigFile.new()
